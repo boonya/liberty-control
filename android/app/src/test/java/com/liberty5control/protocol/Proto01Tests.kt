@@ -25,7 +25,58 @@ internal object Proto01Tests {
         repeatedReadsAreNewExchanges(frame)
         unknownsAndModelDiscrimination()
         malformedResponses(frame)
+        compareModeObservations()
         println("PROTO-01 synthetic JVM checks passed")
+    }
+
+    private fun compareModeObservations() {
+        val anc = byteArrayOf(0, 0x52, 1, 2, 1, 0xa5.toByte(), 3)
+        fun ByteArray.with(at: Int, value: Int) = copyOf().also { it[at] = value.toByte() }
+        val blocks = listOf(anc, anc.with(0, 1), anc.with(0, 2))
+        val modes = listOf(A3957Ambient.ANC, A3957Ambient.TRANSPARENCY, A3957Ambient.NORMAL)
+        for ((i, before) in blocks.withIndex()) {
+            for ((j, after) in blocks.withIndex()) {
+                check(compareA3957Modes(before, after) ==
+                    A3957ModeComparison.Compared(modes[i], modes[j], emptySet(), false))
+            }
+        }
+
+        val normal = blocks[2]
+        check(compareA3957Modes(anc, normal.with(4, 3)) ==
+            A3957ModeComparison.Compared(A3957Ambient.ANC, A3957Ambient.NORMAL, emptySet(), true))
+        check(compareA3957Modes(normal, normal.with(4, 3)) ==
+            A3957ModeComparison.Compared(A3957Ambient.NORMAL, A3957Ambient.NORMAL, emptySet(), true))
+
+        // Check all stable fields even when their parent mode is inactive.
+        val settingChanges = listOf(
+            Triple(1, 0x42, A3957ModeSetting.MANUAL_STRENGTH),
+            Triple(1, 0x51, A3957ModeSetting.ADAPTIVE_STRENGTH),
+            Triple(2, 0, A3957ModeSetting.TRANSPARENCY_PROFILE),
+            Triple(3, 1, A3957ModeSetting.ANC_PROFILE),
+            Triple(4, 2, A3957ModeSetting.WIND_SUPPRESSION),
+            Triple(6, 0, A3957ModeSetting.TRANSPORTATION_PROFILE),
+        )
+        for ((offset, value, setting) in settingChanges) {
+            check(compareA3957Modes(normal, normal.with(offset, value)) ==
+                A3957ModeComparison.Compared(A3957Ambient.NORMAL, A3957Ambient.NORMAL,
+                    setOf(setting), setting == A3957ModeSetting.WIND_SUPPRESSION))
+        }
+
+        val unsupported = listOf(0 to 3, 1 to 0x02, 1 to 0x62, 1 to 0x53, 2 to 2, 3 to 3, 6 to 1) +
+            (2..7).map { 4 to (1 or (1 shl it)) }
+        for ((offset, value) in unsupported) {
+            val unknown = normal.with(offset, value)
+            check(compareA3957Modes(anc, unknown) == A3957ModeComparison.Inconclusive.UNSUPPORTED_ENCODING)
+            check(compareA3957Modes(unknown, anc) == A3957ModeComparison.Inconclusive.UNSUPPORTED_ENCODING)
+            check(compareA3957Modes(unknown, unknown) == A3957ModeComparison.Inconclusive.UNSUPPORTED_ENCODING)
+        }
+        check(compareA3957Modes(anc, normal.with(5, 0)) ==
+            A3957ModeComparison.Inconclusive.OPAQUE_SENSITIVITY_CHANGED)
+        for (size in (0..6) + 8) {
+            val wrongLength = anc.copyOf(size)
+            check(compareA3957Modes(anc, wrongLength) == A3957ModeComparison.Inconclusive.WRONG_LENGTH)
+            check(compareA3957Modes(wrongLength, anc) == A3957ModeComparison.Inconclusive.WRONG_LENGTH)
+        }
     }
 
     private fun failClosedBeforeIo() {

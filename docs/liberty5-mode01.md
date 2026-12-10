@@ -1,9 +1,9 @@
 # MODE-01 · Ambient mode preservation (offline review)
 
-**Decision: deferred.** The pinned reference describes how to construct
+**Decision: Bluetooth writes remain deferred.** The pinned reference describes how to construct
 an A3957 mode-change packet, but does not establish that it preserves
-all other sound-mode settings on firmware 3.90. No Kotlin planner,
-encoder, transport path or mutation was added. The
+all other sound-mode settings on firmware 3.90. Only an offline Kotlin comparator was added; there is no planner,
+encoder, new transport path or mutation. The
 [G1 smoke test](liberty5-g1-evidence.md) does not supply a verified,
 fresh settings snapshot or any write evidence.
 
@@ -46,7 +46,36 @@ References are relative to [OpenSCQ30 at the PROTO-01 pin][pin].
   Current PROTO-01 observations expose only the ambient selector from
   this block and cannot serve as a fresh full settings baseline.
 
-## Next validation
+## Offline comparison
+
+`compareA3957Modes` accepts exactly two seven-byte blocks. The offline
+caller must first establish that both come from validated A3957 observations;
+the comparator does not validate any enclosing frame or read from a socket.
+It uses these zero-based block offsets:
+
+| Offset | Interpretation in the pin | Comparison |
+| --- | --- | --- |
+| 0 | ANC 0, transparency 1, normal 2 | Report before/after selectors (identical for a selector no-op). |
+| 1 | Upper nibble manual strength 1–5, lower nibble adaptive strength 0–2 | Compare nibbles separately, without clamping or defaulting. |
+| 2 | Transparency profile 0 or 1 | Compare even outside transparency mode. |
+| 3 | ANC profile: manual 0, adaptive 1, transportation 2 | Compare even outside ANC mode. |
+| 4 | Bit 0 suppression enabled; bit 1 detected; upper bits unmodeled | Compare suppression as a setting and detection separately. Reject any unmodeled bits, even when unchanged. |
+| 5 | Adaptive sensitivity, parsed as an unrestricted byte | Compare as opaque: equality is bytewise only; a change is inconclusive, not presumed transient or a known setting change. |
+| 6 | Transportation profile: plane 0, car 3 | Compare even when transportation is inactive. |
+
+Wrong lengths and unsupported encodings in either block are inconclusive,
+including when the same unsupported value appears twice. A comparable
+result with an empty settings diff means the modeled settings matched
+in these two observations and the opaque byte was equal. It does not show
+that a write was accepted, that a refresh caused either observation, that
+dormant settings persist after returning to a mode, or that anything
+outside this block was preserved. No raw bytes are exposed via G1 or the
+UI. Synthetic fixtures run with the [PROTO-01 standalone JVM checks](liberty5-protocol.md#synthetic-checks-standalone-jvm-no-android-sdk-or-apk).
+
+## Remaining hardware gate
+
+The prior HCI capture was unavailable. No retry is required for offline
+comparison or its tests; the missing evidence still blocks writes.
 
 1. Keep this app read-only. With separate owner approval, observe
    ordinary mode-only changes made in the official app on A3957 /
