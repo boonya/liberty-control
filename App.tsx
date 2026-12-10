@@ -492,13 +492,15 @@ const modeSettingNames: Record<ModeSetting, string> = {
   transportation_profile: 'транспортний профіль',
 };
 
-function ExperimentalAmbient({snapshot, run, disabled}: {
+function ExperimentalAmbient({snapshot, run, refresh, disabled}: {
   snapshot: Snapshot;
   run: NonNullable<Liberty5UiPort['bridge']['tryAmbient']>;
+  refresh?: Liberty5UiPort['bridge']['refreshAmbient'];
   disabled: boolean;
 }) {
   const busy = useRef(false);
-  const [locked, setLocked] = useState(false);
+  const [pending, setPending] = useState(false);
+  const locked = pending || snapshot.modeIoBusy || !!snapshot.awaitingMode;
   const [result, setResult] = useState('');
   const targets: [AmbientMode, string][] = [
     ['anc', 'Шумозаглушення'], ['transparency', 'Прозорість'], ['normal', 'Звичайний'],
@@ -511,22 +513,22 @@ function ExperimentalAmbient({snapshot, run, disabled}: {
       `Увімкнути «${label}»? Команда може змінити підналаштування. Лише одна спроба, без повторів.`, [
         {text: 'Скасувати', style: 'cancel', onPress: () => { busy.current = false; }},
         {text: 'Перемкнути', onPress: async () => {
-          setLocked(true);
+          setPending(true);
           try {
             const outcome = await run(target, snapshot.ownerEpoch, snapshot.generation);
             setResult({
               blocked: 'Команду заблоковано: стан змінився або з’єднання не готове.',
-              stale: 'Команду не надіслано: стан застарів. Підключіться заново.',
-              used: 'Спробу на цьому з’єднанні вже використано.',
+              stale: 'Команду не надіслано: стан застарів. Натисніть «Оновити стан».',
+              used: 'Очікуємо спостереження вибраного режиму.',
               unchanged: 'Цей режим уже активний. Команду не надіслано.',
               unsupported: 'Команду не надіслано: блок налаштувань не підтримується.',
               sent: 'Команду надіслано. Застосування й збереження налаштувань не підтверджено.',
               unknown: 'Результат невідомий. Не повторюйте команду — звірте стан у Soundcore.',
             }[outcome]);
-            if (outcome === 'unchanged') setLocked(false);
           } catch {
             setResult('Результат невідомий. Не повторюйте команду — звірте стан у Soundcore.');
           } finally {
+            setPending(false);
             busy.current = false;
           }
         }},
@@ -534,11 +536,31 @@ function ExperimentalAmbient({snapshot, run, disabled}: {
   }
 
   return <>
-    <Text style={styles.text}>Експериментальне перемикання · одна спроба на з’єднання</Text>
+    <Text style={styles.text}>Експериментальне перемикання</Text>
+    {snapshot.awaitingMode && (
+      <Text style={styles.text}>Очікуємо нового спостереження вибраного режиму.</Text>
+    )}
     {targets.map(([target, label]) => (
       <Action key={target} label={label} onPress={() => confirm(target, label)}
         disabled={disabled || locked || snapshot.ambient?.value === target} />
     ))}
+    {refresh && (
+      <Action label="Оновити стан" disabled={disabled || pending || !!snapshot.modeIoBusy}
+        onPress={async () => {
+          if (busy.current) return;
+          busy.current = true;
+          setPending(true);
+          try {
+            const sent = await refresh(snapshot.ownerEpoch, snapshot.generation);
+            setResult(sent ? 'Запит стану надіслано.' : 'Не вдалося надіслати запит стану.');
+          } catch {
+            setResult('Не вдалося надіслати запит стану.');
+          } finally {
+            busy.current = false;
+            setPending(false);
+          }
+        }} />
+    )}
     {!!result && <Text style={styles.text} accessibilityLiveRegion="polite">{result}</Text>}
   </>;
 }
@@ -711,6 +733,7 @@ function Screens({ port }: { port?: Liberty5UiPort }) {
                 key={`trial:${snapshot.ownerEpoch}:${snapshot.generation}`}
                 snapshot={snapshot}
                 run={port.bridge.tryAmbient}
+                refresh={port.bridge.refreshAmbient}
                 disabled={pending !== null}
               />
             )}

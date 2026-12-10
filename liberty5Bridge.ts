@@ -84,6 +84,8 @@ export type Snapshot = {
   profile: { model: 'A3957'; validatedAtMs: number } | null;
   battery: Observed<Battery> | null;
   ambient: Observed<AmbientMode> | null;
+  modeIoBusy?: boolean;
+  awaitingMode?: AmbientMode | null;
   multipoint: Multipoint;
   modeDiagnostic?: ModeDiagnostic | null;
 };
@@ -104,6 +106,7 @@ export type Liberty5Bridge = {
   tryAmbient?(target: AmbientMode, epoch: string, generation: number): Promise<
     'blocked' | 'stale' | 'used' | 'unchanged' | 'unsupported' | 'sent' | 'unknown'
   >;
+  refreshAmbient?(epoch: string, generation: number): Promise<boolean>;
   modeDiagnostic?(action: ModeAction, epoch: string, generation: number): Promise<boolean>;
 };
 

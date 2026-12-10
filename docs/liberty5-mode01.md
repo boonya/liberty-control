@@ -226,3 +226,12 @@ The next test build delays the existing one-shot readback by 400 ms after
 the write completes, then rechecks the session before sending. This tests
 whether the previous immediate readback was too early; the delay is not
 a protocol guarantee. There is still no retry or optimistic mode update.
+
+## Sequential switching in one connection
+
+Only one write can be in flight. A newer validated mode observation matching
+the selected mode re-enables buttons once the send path is idle, without
+claiming a correlated acknowledgment. If no matching observation arrives,
+**Оновити стан** sends a read-only request on the same connection. It does
+not resend a mode command or unlock the buttons just because a request was
+sent. A different observed mode remains visible without clearing the gate.

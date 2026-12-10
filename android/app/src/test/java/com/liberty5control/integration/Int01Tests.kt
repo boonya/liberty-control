@@ -32,7 +32,7 @@ internal object Int01Tests {
         experimentalStateReadTimeout()
         liveReadOnlyObservesAndClears()
         liveModeComparisonIsOptInAndSessionBound()
-        ambientTrialSendsOnlyOnce()
+        ambientTrialCanContinueAfterObservation()
         liveModeUpdatesRequireIdentityAndPreserveUnrelatedObservations()
         malformedLiveModeUpdatesRetireStream()
         liveReadOnlyInitialObservationIsBounded()
@@ -210,7 +210,7 @@ internal object Int01Tests {
         detach()
     }
 
-    private fun ambientTrialSendsOnlyOnce() {
+    private fun ambientTrialCanContinueAfterObservation() {
         val bt = Peer().apply { expectedUuid = diagnosticUuid }
         val owner = Liberty5Owner(BondedDevices(bt), MemoryStore(), null)
         val connected = start<ResultDto<Snapshot>> { owner.connectReadOnly(candidate(owner), it) }
@@ -229,13 +229,23 @@ internal object Int01Tests {
         check(socket.writes.poll(5, TimeUnit.SECONDS) == 10)
         check(snapshot(owner).ambient?.value == Ambient.ANC)
         check(trial(Ambient.NORMAL) == "used" && socket.writes.isEmpty())
+        check(!waitFor<Boolean> { owner.refreshAmbient(first.ownerEpoch, (first.generation + 1).toDouble(), it) })
+        check(waitFor<Boolean> { owner.refreshAmbient(first.ownerEpoch, first.generation.toDouble(), it) })
+        check(socket.writes.poll(5, TimeUnit.SECONDS) == 10 && socket.writes.isEmpty())
+        check(snapshot(owner).awaitingMode == Ambient.TRANSPARENCY)
         val transparency = CompletableFuture<Snapshot>()
         val detach = owner.observe {
             if (it.ambient?.value == Ambient.TRANSPARENCY) transparency.complete(it)
         }
         socket.reads.add(response(ambient = 1, strengths = 0x20, wind = 0))
-        check(transparency.await().generation == first.generation)
+        val observed = transparency.await()
+        check(observed.generation == first.generation && observed.awaitingMode == null)
         detach()
+        check(trial(Ambient.NORMAL) == "sent")
+        check(socket.writes.poll(5, TimeUnit.SECONDS) == 17)
+        check(socket.writes.poll(5, TimeUnit.SECONDS) == 10)
+        check(snapshot(owner).ambient?.value == Ambient.TRANSPARENCY)
+        check(snapshot(owner).awaitingMode == Ambient.NORMAL)
         ok(waitFor(owner::disconnect))
         check(trial(Ambient.NORMAL) == "blocked")
     }

@@ -72,7 +72,9 @@ internal class Liberty5Owner(
         // Only the latest validated mode block and, after opt-in, one older block.
         var latestMode: ByteArray? = null
         var latestModeNanos = 0L
-        var trialUsed = false
+        var modeIoBusy = false
+        var waitingForMode: Ambient? = null
+        var beforeModeWrite: ByteArray? = null
         var baselineMode: ByteArray? = null
         var modeClient: Any? = null
     }
@@ -396,7 +398,7 @@ internal class Liberty5Owner(
         reply(true)
     }
 
-    /** One explicit send attempt per experimental connection, never a success acknowledgment. */
+    /** One explicit send at a time; a new observation can re-enable controls, not acknowledge a write. */
     fun tryAmbient(target: Ambient, epoch: String, generation: Double, reply: (String) -> Unit) =
         reducer.execute {
             val active = session
@@ -405,14 +407,17 @@ internal class Liberty5Owner(
                 epoch != state.ownerEpoch || generation != active.generation.toDouble() ||
                 pending != null || state.channel.phase != Phase.READ_ONLY_OBSERVED || accessError() != null
             ) { reply("blocked"); return@execute }
-            if (active.trialUsed) { reply("used"); return@execute }
+            if (active.modeIoBusy || active.waitingForMode != null) { reply("used"); return@execute }
             fun fresh() = System.nanoTime() - active.latestModeNanos <= TimeUnit.SECONDS.toNanos(30)
             if (!fresh()) { reply("stale"); return@execute }
             val plan = planOfflineA3957ModeTransition(sample, A3957Ambient.valueOf(target.name))
             if (plan == A3957ModeTransitionPlan.NoOp) { reply("unchanged"); return@execute }
             if (plan !is A3957ModeTransitionPlan.OfflineCandidate) { reply("unsupported"); return@execute }
             val packet = encodeOfflineA3957ModeFrame(plan)
-            active.trialUsed = true
+            active.modeIoBusy = true
+            active.waitingForMode = target
+            active.beforeModeWrite = sample
+            publish(state)
             var finished = false
             val timer = reducer.schedule({
                 if (!finished) {
@@ -450,7 +455,66 @@ internal class Liberty5Owner(
                             "unknown"
                         },
                     )
+                    if (session === active) {
+                        active.modeIoBusy = false
+                        if (outcome == "blocked") active.waitingForMode = null
+                        releaseModeGate(active)
+                        publish(state)
+                    }
                     reply(outcome)
+                }
+            }
+        }
+
+    private fun releaseModeGate(active: Session, observed: Ambient? = state.ambient?.value) {
+        if (!active.modeIoBusy && active.waitingForMode != null &&
+            active.latestMode !== active.beforeModeWrite && observed == active.waitingForMode
+        ) {
+            active.waitingForMode = null
+            active.beforeModeWrite = null
+        }
+    }
+
+    /** Request one observation on the live experimental channel without sending a mode command. */
+    fun refreshAmbient(epoch: String, generation: Double, reply: (Boolean) -> Unit) =
+        reducer.execute {
+            val active = session
+            if (active == null || !active.readOnly || active.modeIoBusy ||
+                epoch != state.ownerEpoch || generation != active.generation.toDouble() ||
+                pending != null || state.channel.phase != Phase.READ_ONLY_OBSERVED || accessError() != null
+            ) { reply(false); return@execute }
+            active.modeIoBusy = true
+            publish(state)
+            var finished = false
+            val timer = reducer.schedule({
+                if (!finished) {
+                    finished = true
+                    if (session === active) invalidate(BridgeError("timeout", Operation.MONITOR))
+                    reply(false)
+                }
+            }, 3, TimeUnit.SECONDS)
+            worker(io, {
+                devices.resolve(active.id)
+                val permitted = reducer.submit<Boolean> {
+                    !finished && session === active && pending == null && accessError() == null
+                }.get()
+                if (permitted) active.channel.write(stateRequest())
+                permitted
+            }) { result ->
+                if (!finished) {
+                    finished = true
+                    timer.cancel(false)
+                    val sent = session === active && result.getOrDefault(false)
+                    if (session === active) {
+                        if (result.isFailure) {
+                            invalidate(BridgeError(failureCode(result.exceptionOrNull()!!), Operation.MONITOR))
+                        } else {
+                            active.modeIoBusy = false
+                            releaseModeGate(active)
+                            publish(state)
+                        }
+                    }
+                    reply(sent)
                 }
             }
         }
@@ -508,12 +572,14 @@ internal class Liberty5Owner(
                     if (first && !currentBeforeDeadline(work, active)) return@submit false
                     active.latestMode = observation.modeBlock
                     active.latestModeNanos = System.nanoTime()
-                    publish(when (observation) {
+                    val next = when (observation) {
                         is A3957Observation.Full -> observed(active.id, observation.status, readOnly = true)
                         is A3957Observation.Modes -> state.copy(
                             ambient = observation.ambient?.let { Observed(Ambient.valueOf(it.name), utcMillis()) },
                         )
-                    })
+                    }
+                    releaseModeGate(active, next.ambient?.value)
+                    publish(next)
                     if (first) finish(work, ResultDto.Ok(state))
                     true
                 }.get()
@@ -720,7 +786,13 @@ internal class Liberty5Owner(
     )
 
     private fun publish(next: Snapshot) {
-        state = next.copy(revision = state.revision + 1)
+        val active = session
+        val experimental = next.channel.phase == Phase.READ_ONLY_OBSERVED && active?.generation == next.generation
+        state = next.copy(
+            revision = state.revision + 1,
+            modeIoBusy = experimental && active?.modeIoBusy == true,
+            awaitingMode = if (experimental) active?.waitingForMode else null,
+        )
         observers.forEach { deliver(it, state) }
     }
 

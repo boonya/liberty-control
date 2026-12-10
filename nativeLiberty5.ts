@@ -43,6 +43,9 @@ function createPort(native: NativeLiberty5): Liberty5UiPort {
       tryAmbient: native.tryAmbient
         ? (target, epoch, generation) => native.tryAmbient!(target, epoch, generation)
         : undefined,
+      refreshAmbient: native.refreshAmbient
+        ? (epoch, generation) => native.refreshAmbient!(epoch, generation)
+        : undefined,
       modeDiagnostic: native.modeDiagnostic
         ? (action, epoch, generation) => native.modeDiagnostic!(action, epoch, generation)
         : undefined,

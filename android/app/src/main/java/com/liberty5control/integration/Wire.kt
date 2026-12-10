@@ -70,6 +70,8 @@ internal data class Snapshot(
     val ambient: Observed<Ambient>? = null,
     val multipoint: MultipointDto = MultipointDto(),
     val modeDiagnostic: ModeDiagnostic? = null,
+    val modeIoBusy: Boolean = false,
+    val awaitingMode: Ambient? = null,
 )
 internal data class BondedList(
     val ownerEpoch: String, val generation: Long, val candidates: List<BondedCandidate>,

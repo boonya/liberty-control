@@ -119,6 +119,9 @@ internal class Liberty5Module(
         owner.tryAmbient(mode, epoch, generation) { promise.resolve(it) }
     }
 
+    @ReactMethod fun refreshAmbient(epoch: String, generation: Double, promise: Promise) =
+        owner.refreshAmbient(epoch, generation) { promise.resolve(it) }
+
     @ReactMethod fun modeDiagnostic(action: String, epoch: String, generation: Double, promise: Promise) {
         val command = when (action) {
             "capture" -> ModeAction.CAPTURE
@@ -251,6 +254,8 @@ private fun Snapshot.toWire() = map {
             mapOrNull("case", it.case?.toWire())
         })
     })
+    putBoolean("modeIoBusy", modeIoBusy)
+    putString("awaitingMode", awaitingMode?.wire)
     mapOrNull("modeDiagnostic", modeDiagnostic?.toWire())
     mapOrNull("ambient", ambient?.toWire { putString("value", it.wire) })
     putMap("multipoint", map {
