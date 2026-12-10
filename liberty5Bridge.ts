@@ -9,6 +9,7 @@ export type Phase =
   | 'connecting'
   | 'validating'
   | 'ready'
+  | 'readOnlyObserved'
   | 'disconnecting';
 export type ErrorCode =
   | 'permissionDenied'
@@ -28,7 +29,7 @@ export type ErrorCode =
   | 'internal';
 export type BridgeError = {
   code: ErrorCode;
-  operation: 'list' | 'connect' | 'disconnect' | 'refresh' | 'monitor' | 'sdp' | 'rfcommProbe' | 'a3957StateProbe' | 'a3957PassiveProbe';
+  operation: 'list' | 'connect' | 'connectReadOnly' | 'disconnect' | 'refresh' | 'monitor' | 'sdp' | 'rfcommProbe' | 'a3957StateProbe' | 'a3957PassiveProbe';
 };
 export type Observed<T> = { value: T; observedAtMs: number };
 export type BatteryReading =
@@ -74,6 +75,7 @@ export type Liberty5Bridge = {
   getSnapshot(): Promise<Snapshot>;
   observeSnapshot(listener: (s: Snapshot) => void): () => void;
   connect(id: CandidateId): Promise<Result<Snapshot>>;
+  connectReadOnly?(id: CandidateId): Promise<Result<Snapshot>>;
   disconnectControl(): Promise<Result<Snapshot>>;
   refresh(): Promise<Result<Snapshot>>;
 };

@@ -1,7 +1,7 @@
 # G1 evidence runbook · A3957 / Android 17
 
 The picker worked on Android 17 with firmware 3.90; it did not open a
-control socket. Keep normal Connect returning `profileUnverified`. The
+control socket. The production Connect bridge still returns `profileUnverified`. The
 transport check neither reads nor writes application data. The two
 state observation modes are separately opt-in: one sends only the
 source-backed read request; the other reads without sending any bytes.
@@ -85,8 +85,9 @@ The owner reported a valid A3957 state observation using the PR #8
 single-request probe (merged at `98fedd9`) on Android 17 / Liberty 5
 firmware 3.90. This establishes that a parser-valid A3957 state frame
 was observed on the experimental service, not that `RequestState`
-caused it or that this is the official app's service. Passive mode has
-not yet been tested on hardware.
+caused it or that this is the official app's service. The owner separately reported a 10-second passive timeout
+on Android 17 / firmware 3.90 with the PR #9 comparison. That negative
+result does not rule out unsolicited state or prove request causality.
 
 ### Optional passive comparison (no request)
 
@@ -106,7 +107,41 @@ on another fresh socket; neither mode starts the other automatically.
   if the separate single-request run succeeds. Record only the mode,
   outcome and environment; neither mode changes the G1 gate or Ready.
 
-## Why the experiment does not validate G1
+## G1 split: experimental live read-only acceptance (pending owner test)
+
+With the official app closed, select your already-bonded Liberty 5 and tap
+**Підключити лише для читання (експериментально)**. This is separate from
+the one-shot probes and from production Connect. It opens one secure
+socket for the same exact candidate UUID and sends one `RequestState`.
+The socket must open and yield a valid observation within 10 seconds.
+It then listens for further validated frames on that same socket; it
+does not poll, retry, refresh, enumerate peers, or change settings.
+A quiet stream after the first frame does not guarantee fresh readings.
+The display must say **Стан спостережено · лише читання (експериментально)**,
+not Ready, and must not offer Refresh.
+
+Record the signed APK commit/run, Android build and firmware. While
+connected, compare left/right/case slots and step scale, ambient mode,
+and the Multipoint toggle (not peers) with independent device evidence.
+Use the official app separately, not concurrently. Record each field
+as confirmed, mismatch, unknown, or not checked; a parser-valid frame
+alone does not confirm field semantics. If an ordinary physical event
+produces a later valid frame, check that the view tracks it. Silence
+does not establish that observation is broken or that notifications
+are unavailable. Verify that Disconnect clears the fields and leaves
+bonding and OS audio alone; repeat with Bluetooth off, then check explicit
+reconnect with no stale values. No frames, identifiers or observations
+are persisted or logged. Keep G1 read-only acceptance pending until
+the owner verifies the signed APK and reports sanitized results.
+
+The **correlated refresh / production Ready gate** remains separate:
+require independently reviewed official service mapping and a reliable
+reply discriminator across initial and repeated reads. The **mutation
+gate** is separate and remains closed: require verified command semantics,
+targeting, failure/acknowledgment behavior, and owner-approved controlled
+hardware acceptance before implementing any settings write.
+
+## Why transport and observation are not proof of request causality
 
 At the [pinned OpenSCQ30 revision][pin], `common/device.rs` chooses a
 discovered UUID by a vendor mask or falls back to generic SPP. Neither

@@ -1,11 +1,11 @@
 # INT-01 · Android integration and hardware acceptance
 
-**Production is fail-closed. G1 is open.** The app can check Bluetooth access
-and list already-bonded devices. It does not scan, pair, connect audio or send
-a read or mutation to an unverified endpoint. Explicit Connect on a current
-bonded device returns `profileUnverified` before socket creation. This is the
-safe diagnostic path for the APK; there is deliberately no UUID override,
-connection probe, or test profile switch in the production module.
+**Production control is fail-closed. G1 hardware acceptance is pending.**
+The app lists already-bonded devices; it does not scan, pair, connect audio
+or send settings mutations. The production Connect bridge still returns
+`profileUnverified` before socket creation. The separate opt-in experiments
+use a fixed candidate endpoint with no UUID override, fallback, or test
+profile switch. See the [G1 evidence runbook](liberty5-g1-evidence.md).
 
 ## Implementation
 
@@ -18,10 +18,12 @@ connection probe, or test profile switch in the production module.
   RFCOMM work, and socket cleanup run off the UI and state threads. A different
   candidate cannot open before the old close, and socket-open alone is never
   ready. Read failure, access loss, bond loss, disconnect and timeout clear
-  observations and retire the channel. Between exchanges there is no passive
+  observations and retire the channel. In the gated production flow there is no passive
   RFCOMM reader or polling: ACL loss is handled when reported, while a
   socket-only failure with no system event is detected by the next exchange.
-  This limitation needs hardware review before enabling live readiness.
+  In the experimental read-only flow a single reader remains active after the
+  first frame; EOF or read failure retires the session. A quiet connection
+  does not imply fresh data.
 - Candidate IDs are random, process-epoch scoped, and remapped from the live
   bond set. The one private preference is the last positively validated native
   device key; the picker gets only a scoped opaque hint for a still-bonded
@@ -57,34 +59,13 @@ bridge delivery, real-device profile acceptance, or protocol correlation.
 
 ## Physical path and remaining gates
 
-**Picker smoke test passed (owner-reported):** On Android 17, using [APK run 48546000269](https://github.com/boonya/liberty5-control/actions/runs/48546000269) (`dba4075`), the owner granted Bluetooth permission, saw the bonded-device list, selected Liberty 5 (firmware 3.90), and tapped Connect. The app showed «Профіль A3957 не підтверджено», as expected. Live RFCOMM and status reads were not verified; G1 remains open.
+**Picker smoke test passed (owner-reported):** On Android 17, using [APK run 48546000269](https://github.com/boonya/liberty5-control/actions/runs/48546000269) (`dba4075`), the owner granted Bluetooth permission, saw the bonded-device list, selected Liberty 5 (firmware 3.90), and tapped Connect. The app showed «Профіль A3957 не підтверджено», as expected. The subsequent one-shot transport and state probes produced limited hardware evidence; see the [G1 evidence runbook](liberty5-g1-evidence.md).
 
-1. Install the signed GitHub Actions APK on the Android 17 test phone. Record
-   the run URL, commit, OS build and earbud firmware if known. Open the picker,
-   deny Nearby devices, then retry and grant; if Android blocks a subsequent
-   request, use the offered app Settings action, grant and return. Verify
-   access updates, only already-bonded candidates are listed, and no connect
-   starts on grant, resume or restart.
-2. With the A3957 already bonded, select it and explicitly press Connect.
-   Expect the profile-unverified error and no ready view, status or change
-   to audio/bonding. Turn Bluetooth off and on and unbond/rebond through
-   Settings; verify the picker invalidates and reloads. These checks prove
-   the gate and platform plumbing, not the live protocol.
-3. Separately obtain and review physical evidence for the **exact secure
-   Classic RFCOMM service endpoint**, accepted framing/model discriminator,
-   and request/reply discrimination for both initial validation and repeated
-   refresh. Test with user-driven status changes and unsolicited/late
-   same-command state updates. A guessed/fallback UUID, first valid-looking
-   frame, quiet period, or drain-and-retry does not establish correlation.
-   Follow the [G1 evidence runbook](liberty5-g1-evidence.md) to collect and
-   review the evidence locally before writing any diagnostic transport code.
-   If a read cannot be discriminated, keep production gated and find a
-   separately substantiated read exchange. Do not retain or publish raw
-   frames, addresses, serials or host IDs in the evidence report.
-4. Only after independent review of that evidence, enable the exact profile
-   in a new change and use its Actions APK to repeat connect, refresh,
-   cancellation, adapter/bond loss and reconnect. Verify a battery slot and
-   scale against device evidence; leave any unsubstantiated optional field
-   unknown. Confirm control disconnect leaves bonding and OS audio alone.
-   Record the signed APK commit/run and sanitized measured outcomes before
-   closing G1.
+The Android picker now exposes an explicit experimental live read-only action.
+Its `readOnlyObserved` phase publishes parsed current-session status without
+setting the validated profile, persisting selection or state, or opening the
+refresh gate. Production Connect remains gated. The owner must use the
+signed Actions APK to verify battery scale/slots, ambient mode and Multipoint
+where observable, plus cancellation, Bluetooth loss, and reconnect. See the
+runbook for field acceptance and the independent correlation and mutation
+gates. G1 read-only hardware acceptance is pending.

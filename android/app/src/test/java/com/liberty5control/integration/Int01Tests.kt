@@ -27,6 +27,8 @@ internal object Int01Tests {
         diagnosticCancellationAndTimeout()
         experimentalStateObservation()
         experimentalStateReadTimeout()
+        liveReadOnlyObservesAndClears()
+        liveReadOnlyInitialObservationIsBounded()
         syntheticValidationAndInvalidation()
         switchClosesBeforeOpening()
         openTimeoutClosesAndUnblocks()
@@ -158,6 +160,64 @@ internal object Int01Tests {
             socket.closed.waitDone()
             if (passive) check(socket.lastWrite == null)
             check(snapshot(owner) == before && socket.writes.isEmpty() && bt.sockets.isEmpty())
+        }
+    }
+
+    private fun liveReadOnlyObservesAndClears() {
+        val bt = Peer().apply { expectedUuid = diagnosticUuid }
+        val store = MemoryStore()
+        val owner = Liberty5Owner(BondedDevices(bt), store, null)
+        val id = candidate(owner)
+        val advanced = CompletableFuture<Snapshot>()
+        val detach = owner.observe {
+            if (it.channel.phase == Phase.READ_ONLY_OBSERVED &&
+                it.battery?.value?.left == BatteryReadingDto.Steps(8, 9)
+            ) advanced.complete(it)
+        }
+        val result = start<ResultDto<Snapshot>> { owner.connectReadOnly(id, it) }
+        val socket = bt.nextSocket()
+        socket.nextWrite()
+        check(socket.lastWrite?.contentEquals(byteArrayOf(8, -18, 0, 0, 0, 1, 1, 10, 0, 2)) == true)
+        val update = response(left = 8, ambient = 2, multipoint = 1)
+        // The second frame starts in the same chunk as the first one.
+        socket.reads.add(response() + update.copyOfRange(0, 31))
+        socket.reads.add(update.copyOfRange(31, update.size))
+        val first = ok(result.await())
+        check(first.channel.phase == Phase.READ_ONLY_OBSERVED && first.profile == null)
+        check(first.battery?.value?.left == BatteryReadingDto.Steps(3, 9))
+        val second = advanced.await()
+        check(second.revision > first.revision && second.generation == first.generation)
+        check(second.ambient?.value == Ambient.NORMAL && second.multipoint.enabled?.value == true)
+        check(second.multipoint.hosts == null)
+        failure("notReady", waitFor(owner::refresh))
+        failure("busy", waitFor { owner.connect(id, it) })
+        failure("busy", waitFor<ResultDto<Unit>> { owner.probeRfcomm(Any(), "live", id, it) })
+        check(socket.writes.isEmpty() && store.value == null)
+        bt.enabled = false
+        owner.systemChanged(adapterTurningOff = true)
+        socket.closed.waitDone()
+        socket.reads.add(update)
+        val retired = snapshot(owner)
+        check(retired.generation > first.generation && retired.channel.phase == Phase.IDLE)
+        check(retired.battery == null && retired.ambient == null && retired.multipoint == MultipointDto())
+        detach()
+    }
+
+    private fun liveReadOnlyInitialObservationIsBounded() {
+        for (cancel in listOf(true, false)) {
+            val bt = Peer().apply { expectedUuid = diagnosticUuid }
+            val owner = Liberty5Owner(BondedDevices(bt), MemoryStore(), null,
+                Deadlines(openMs = if (cancel) 5_000 else 800))
+            val id = candidate(owner)
+            val result = start<ResultDto<Snapshot>> { owner.connectReadOnly(id, it) }
+            val socket = bt.nextSocket()
+            socket.nextWrite()
+            socket.readEntered.waitDone()
+            if (cancel) ok(waitFor(owner::disconnect))
+            failure(if (cancel) "cancelled" else "timeout", result.await())
+            socket.closed.waitDone()
+            check(snapshot(owner).let { it.channel.phase == Phase.IDLE && it.battery == null })
+            check(socket.writes.isEmpty())
         }
     }
 
@@ -376,9 +436,11 @@ internal object Int01Tests {
         fun nextWrite() { check(writes.poll(5, TimeUnit.SECONDS) == 10) }
     }
 
-    private fun response(): ByteArray {
+    private fun response(left: Int = 3, ambient: Int = 0, multipoint: Int = 0): ByteArray {
         val body = ByteArray(154).apply {
-            this[2] = 3
+            this[2] = left.toByte()
+            this[119] = ambient.toByte()
+            this[130] = multipoint.toByte()
             "64.9701.28".encodeToByteArray().copyInto(this, 6)
             "3957001122334455".encodeToByteArray().copyInto(this, 16)
         }
