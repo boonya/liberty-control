@@ -1,0 +1,17 @@
+/.tooling/
+node_modules/
+.gradle/
+.kotlin/
+.cxx/
+build/
+local.properties
+*.keystore
+*.jks
+*.apk
+*.aab
+*.jsbundle
+/coverage/
+.idea/
+*.iml
+.DS_Store
+.metro-health-check*

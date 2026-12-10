@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Liberty 5 Control</string>
+    <string name="widget_disconnected">Not connected</string>
+</resources>
