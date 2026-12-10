@@ -44,7 +44,7 @@ internal data class BatteryDto(
 )
 @JvmInline
 internal value class HostId(val value: String)
-internal data class HostDto(val id: HostId, val label: String?)
+internal data class HostDto(val id: HostId, val label: String?, val connected: Boolean? = null)
 internal data class MultipointDto(
     val capability: Capability = Capability.UNKNOWN,
     val enabled: Observed<Boolean>? = null,

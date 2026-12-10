@@ -107,7 +107,11 @@ function Observations({ snapshot }: { snapshot: Snapshot }) {
   };
   if (hosts) {
     hostsStatus = hosts.length
-      ? hosts.map(host => host.label ?? unknown).join(', ')
+      ? hosts.map(host => {
+          const label = host.label ?? 'Пристрій без назви';
+          return host.connected === undefined ? label
+            : label + (host.connected ? ' · підключено' : ' · не підключено');
+        }).join('\n')
       : 'Немає';
   }
   return (
@@ -459,7 +463,7 @@ function Picker({
       )}
       {selection && port.bridge.connectReadOnly && (
         <Action
-          label="Підключити лише для читання (експериментально)"
+          label="Підключити (експериментально)"
           onPress={() => connectReadOnly(selection.id)}
           disabled={actionsDisabled || snapshot.channel.phase !== 'idle'}
         />
@@ -562,6 +566,35 @@ function ExperimentalAmbient({snapshot, run, refresh, disabled}: {
         }} />
     )}
     {!!result && <Text style={styles.text} accessibilityLiveRegion="polite">{result}</Text>}
+  </>;
+}
+
+function MultipointHostsRequest({ snapshot, request }: {
+  snapshot: Snapshot;
+  request: NonNullable<Liberty5UiPort['bridge']['refreshHosts']>;
+}) {
+  const busy = useRef(false);
+  const [result, setResult] = useState('');
+  const [pending, setPending] = useState(false);
+  return <>
+    <Action label="Зчитати пристрої Multipoint" disabled={pending || !!snapshot.modeIoBusy}
+      onPress={async () => {
+        if (busy.current) return;
+        busy.current = true;
+        setPending(true);
+        try {
+          const sent = await request(snapshot.ownerEpoch, snapshot.generation);
+          setResult(sent ? 'Запит списку надіслано.' : 'Не вдалося надіслати запит списку.');
+        } catch {
+          setResult('Не вдалося надіслати запит списку.');
+        } finally {
+          busy.current = false;
+          setPending(false);
+        }
+      }} />
+    {!!result && !snapshot.multipoint.hosts && (
+      <Text style={styles.text} accessibilityLiveRegion="polite">{result}</Text>
+    )}
   </>;
 }
 
@@ -726,8 +759,15 @@ function Screens({ port }: { port?: Liberty5UiPort }) {
         )}
         {readOnly && snapshot && (
           <>
-            <Text style={styles.text}>Стан спостережено · лише читання (експериментально)</Text>
+            <Text style={styles.text}>Підключено (експериментально)</Text>
             <Observations snapshot={snapshot} />
+            {port?.bridge.refreshHosts && (
+              <MultipointHostsRequest
+                key={`hosts:${snapshot.ownerEpoch}:${snapshot.generation}`}
+                snapshot={snapshot}
+                request={port.bridge.refreshHosts}
+              />
+            )}
             {port?.bridge.tryAmbient && (
               <ExperimentalAmbient
                 key={`trial:${snapshot.ownerEpoch}:${snapshot.generation}`}

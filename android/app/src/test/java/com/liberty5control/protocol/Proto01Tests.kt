@@ -28,7 +28,22 @@ internal object Proto01Tests {
         compareModeObservations()
         planOfflineModeTransitions()
         encodeOfflineModeFrame()
+        multipointHosts()
         println("PROTO-01 synthetic JVM checks passed")
+    }
+
+    private fun multipointHosts() {
+        val parts = A3957HostParts()
+        fun entry(name: String, connected: Int): ByteArray =
+            byteArrayOf((8 + name.length).toByte(), connected.toByte(), 1, 2, 3, 4, 5, 6) +
+                name.encodeToByteArray()
+        check(hostsRequest()[5] == 0x0b.toByte() && hostsRequest()[6] == 1.toByte())
+        check(parts.accept(byteArrayOf(2, 2) + entry("PC", 0)) == null)
+        check(parts.accept(byteArrayOf(2, 1) + entry("Phone", 1)) == null)
+        check(parts.accept(byteArrayOf(2, 2) + entry("PC", 0)) ==
+            listOf(A3957Host("Phone", true), A3957Host("PC", false)))
+        check(parts.accept(byteArrayOf(1, 1, 7)) == null)
+        check(parts.accept(byteArrayOf(1, 1)) == emptyList<A3957Host>())
     }
 
     private fun encodeOfflineModeFrame() {

@@ -101,3 +101,13 @@ java -cp "$out/proto01.jar" com.liberty5control.protocol.Proto01Tests
 [modes]: https://github.com/Oppzippy/OpenSCQ30/blob/282fc22521a97f78f12f15e9a403dc27e09214c0/lib/src/devices/soundcore/common/structures/sound_modes.rs
 [bool]: https://github.com/Oppzippy/OpenSCQ30/blob/282fc22521a97f78f12f15e9a403dc27e09214c0/lib/src/devices/soundcore/common/packet/parsing/basics.rs
 [io]: https://github.com/Oppzippy/OpenSCQ30/blob/282fc22521a97f78f12f15e9a403dc27e09214c0/lib/src/devices/soundcore/common/packet/packet_io_controller.rs
+
+### Experimental Multipoint list
+
+The experimental session can send the empty-body A3957 host-list request
+(`0B 01`, per the pinned OpenSCQ30 dual-connections module). The live
+reader accepts host-list frames only after A3957 identification and
+publishes only a complete, ordered list. Names and connection flags stay
+in memory for the session; addresses and management commands are not
+exposed. A complete empty list is distinct from an unknown list. Frames
+are observations, not correlated replies. Device validation is pending.

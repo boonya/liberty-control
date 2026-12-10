@@ -514,10 +514,10 @@ test('explicit live read-only action shows observations, not Ready or Refresh, a
   openPicker();
   await selectCandidate();
   expect(connectReadOnly).not.toHaveBeenCalled();
-  await act(async () => press('Підключити лише для читання (експериментально)'));
+  await act(async () => press('Підключити (експериментально)'));
   expect(connectReadOnly).toHaveBeenCalledWith(candidate.id);
   expect(fake.port.bridge.connect).not.toHaveBeenCalled();
-  expect(screen.getByText('Стан спостережено · лише читання (експериментально)')).toBeTruthy();
+  expect(screen.getByText('Підключено (експериментально)')).toBeTruthy();
   expect(screen.getByText(/3 \/ 9/)).toBeTruthy();
   expect(screen.queryByText('Керування підключено (A3957)')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Оновити стан' })).toBeNull();

@@ -235,3 +235,10 @@ claiming a correlated acknowledgment. If no matching observation arrives,
 **Оновити стан** sends a read-only request on the same connection. It does
 not resend a mode command or unlock the buttons just because a request was
 sent. A different observed mode remains visible without clearing the gate.
+
+### Hardware acceptance for sequential switching
+
+With the signed test build from `67811be`, the owner confirmed that
+two successive mode changes worked without reconnecting or using manual
+state refresh. This is a hardware smoke test of sequential switching;
+it does not cover every transition or settings profile.

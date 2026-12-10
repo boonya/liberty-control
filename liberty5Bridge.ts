@@ -42,7 +42,7 @@ export type Battery = {
 };
 export type AmbientMode = 'normal' | 'anc' | 'transparency';
 export type Capability = 'unknown' | 'supported' | 'unsupported';
-export type Host = { id: HostId; label: string | null };
+export type Host = { id: HostId; label: string | null; connected?: boolean };
 export type Multipoint = {
   capability: Capability;
   enabled: Observed<boolean> | null;
@@ -106,6 +106,7 @@ export type Liberty5Bridge = {
   tryAmbient?(target: AmbientMode, epoch: string, generation: number): Promise<
     'blocked' | 'stale' | 'used' | 'unchanged' | 'unsupported' | 'sent' | 'unknown'
   >;
+  refreshHosts?(epoch: string, generation: number): Promise<boolean>;
   refreshAmbient?(epoch: string, generation: number): Promise<boolean>;
   modeDiagnostic?(action: ModeAction, epoch: string, generation: number): Promise<boolean>;
 };

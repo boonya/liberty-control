@@ -119,6 +119,9 @@ internal class Liberty5Module(
         owner.tryAmbient(mode, epoch, generation) { promise.resolve(it) }
     }
 
+    @ReactMethod fun refreshHosts(epoch: String, generation: Double, promise: Promise) =
+        owner.refreshHosts(epoch, generation) { promise.resolve(it) }
+
     @ReactMethod fun refreshAmbient(epoch: String, generation: Double, promise: Promise) =
         owner.refreshAmbient(epoch, generation) { promise.resolve(it) }
 
@@ -268,6 +271,7 @@ private fun Snapshot.toWire() = map {
                     pushMap(map {
                         putString("id", host.id.value)
                         stringOrNull("label", host.label)
+                        host.connected?.let { putBoolean("connected", it) }
                     })
                 }
             })

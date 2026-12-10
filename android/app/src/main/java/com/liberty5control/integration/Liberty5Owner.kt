@@ -15,6 +15,7 @@ import com.liberty5control.protocol.compareA3957Modes
 import com.liberty5control.protocol.A3957StatusReader
 import com.liberty5control.protocol.A3957Observation
 import com.liberty5control.protocol.observeA3957State
+import com.liberty5control.protocol.hostsRequest
 import com.liberty5control.protocol.stateRequest
 import com.liberty5control.protocol.streamA3957State
 import com.liberty5control.protocol.ProtocolFailure
@@ -477,6 +478,12 @@ internal class Liberty5Owner(
 
     /** Request one observation on the live experimental channel without sending a mode command. */
     fun refreshAmbient(epoch: String, generation: Double, reply: (Boolean) -> Unit) =
+        requestLiveObservation(epoch, generation, false, reply)
+
+    fun refreshHosts(epoch: String, generation: Double, reply: (Boolean) -> Unit) =
+        requestLiveObservation(epoch, generation, true, reply)
+
+    private fun requestLiveObservation(epoch: String, generation: Double, hosts: Boolean, reply: (Boolean) -> Unit) =
         reducer.execute {
             val active = session
             if (active == null || !active.readOnly || active.modeIoBusy ||
@@ -498,7 +505,7 @@ internal class Liberty5Owner(
                 val permitted = reducer.submit<Boolean> {
                     !finished && session === active && pending == null && accessError() == null
                 }.get()
-                if (permitted) active.channel.write(stateRequest())
+                if (permitted) active.channel.write(if (hosts) hostsRequest() else stateRequest())
                 permitted
             }) { result ->
                 if (!finished) {
@@ -570,17 +577,27 @@ internal class Liberty5Owner(
                     if (!isActive()) return@submit false
                     val first = pending === work
                     if (first && !currentBeforeDeadline(work, active)) return@submit false
-                    active.latestMode = observation.modeBlock
-                    active.latestModeNanos = System.nanoTime()
+                    observation.modeBlock?.let {
+                        active.latestMode = it
+                        active.latestModeNanos = System.nanoTime()
+                    }
                     val next = when (observation) {
                         is A3957Observation.Full -> observed(active.id, observation.status, readOnly = true)
+                        is A3957Observation.Hosts -> state.copy(multipoint = state.multipoint.copy(
+                            hostsCapability = Capability.SUPPORTED,
+                            hosts = Observed(observation.devices.mapIndexed { index, device ->
+                                HostDto(HostId("host-$index"), device.name, device.connected)
+                            }, utcMillis()),
+                        ))
                         is A3957Observation.Modes -> state.copy(
                             ambient = observation.ambient?.let { Observed(Ambient.valueOf(it.name), utcMillis()) },
                         )
                     }
                     releaseModeGate(active, next.ambient?.value)
                     publish(next)
-                    if (first) finish(work, ResultDto.Ok(state))
+                    if (first) {
+                        finish(work, ResultDto.Ok(state))
+                    }
                     true
                 }.get()
             }
@@ -636,6 +653,8 @@ internal class Liberty5Owner(
             multipoint = MultipointDto(
                 capability = if (status.multipointEnabled == null) Capability.UNKNOWN else Capability.SUPPORTED,
                 enabled = status.multipointEnabled?.let { Observed(it, now) },
+                hostsCapability = if (readOnly) state.multipoint.hostsCapability else Capability.UNKNOWN,
+                hosts = if (readOnly) state.multipoint.hosts else null,
             ),
         )
     }

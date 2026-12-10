@@ -6,6 +6,7 @@ private const val MIN_FRAME_SIZE = HEADER_SIZE + 1
 internal const val MAX_FRAME_SIZE = 4096 // Local memory limit, not a wire limit.
 internal const val STATE_COMMAND = 0x0101
 internal const val MODE_UPDATE_COMMAND = 0x0601
+internal const val HOSTS_COMMAND = 0x0b01
 
 internal fun ByteArray.octet(index: Int): Int = this[index].toInt() and 0xff
 
@@ -15,9 +16,12 @@ private fun ByteArray.suffixChecksum(end: Int): Byte {
     return sum.toByte()
 }
 
-/** One allowlisted read command. No general outbound encoder or notification acknowledgments. */
-internal fun stateRequest(): ByteArray =
-    byteArrayOf(0x08, 0xee.toByte(), 0, 0, 0, 0x01, 0x01, MIN_FRAME_SIZE.toByte(), 0, 0)
+internal fun stateRequest(): ByteArray = readRequest(0x01)
+internal fun hostsRequest(): ByteArray = readRequest(0x0b)
+
+// Only the two allowlisted, empty-body read requests use this helper.
+private fun readRequest(group: Byte): ByteArray =
+    byteArrayOf(0x08, 0xee.toByte(), 0, 0, 0, group, 0x01, MIN_FRAME_SIZE.toByte(), 0, 0)
         .also { it[it.lastIndex] = it.suffixChecksum(it.lastIndex) }
 
 /**
