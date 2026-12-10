@@ -1,0 +1,113 @@
+# G1 evidence runbook · A3957 / Android 17
+
+The picker worked on Android 17 with firmware 3.90; it did not open a
+control socket. Keep Connect returning `profileUnverified`. This runbook
+does not add an app probe or ask the operator to transmit test packets.
+
+## Why no probe yet
+
+At the [pinned OpenSCQ30 revision][pin], `common/device.rs` chooses a
+discovered UUID by a vendor mask or falls back to generic SPP. Neither
+specifies the exact endpoint used on this phone and firmware. Do not try
+the mask as a UUID or try the SPP fallback. The upstream A3957 startup
+requests state and can additionally enumerate Multipoint peers, so it
+is not a minimal evidence-collection harness; do not run it for this test.
+
+`RequestState` is bodyless and uses `01 01`; inbound state uses that
+same command. `packet_io_controller.rs` registers a waiter keyed by
+command **before** sending and routes matching frames to that waiter.
+Unmatched frames can go to the model's state-update handler. Thus the
+reference's API returning a result is not proof of request causality.
+Neither a fresh socket nor an A3957 layout match fixes this: a device
+could send state on channel open or during the request. The source does
+not establish that firmware 3.90 does this, either. No alternate read
+command is established by this review. See [PROTO-01](liberty5-protocol.md)
+for the candidate framing, model discriminator and parser limitations.
+
+## Owner: capture only an existing status-view session
+
+1. Use your own already-bonded A3957. Keep Liberty 5 Control closed.
+   On Android, enable **Bluetooth HCI snoop log** in Developer options
+   (use full capture if the phone offers levels); toggle Bluetooth off/on
+   to start logging. Disconnect unrelated Bluetooth devices first if
+   practical. Note the OS build, earbud firmware and official app version.
+2. With the official Soundcore app not running, note a short baseline
+   (e.g. 10 s) with the buds already connected to Android. Then open the
+   official device status page and note when it opens. Do not change
+   settings, play audio, trigger updates, or use undocumented UI/actions.
+   Leave the page open and idle; note one ordinary physical event
+   (e.g. seating one bud in the case while the other stays connected).
+   If that closes the control stream, mark it as a reconnect rather than
+   an idle sample. If the official UI has a status-only refresh, note two
+   separate uses on the same connection; otherwise mark repeated refresh
+   unavailable rather than assuming a screen revisit is a refresh.
+   Close the app and repeat a fresh official-app connection. This
+   observes existing official-app behavior, not a guarantee about what
+   its startup sends. If it prompts for an update or configuration, stop.
+3. On a trusted local machine with an authorized USB debugging connection,
+   run `adb bugreport liberty5-g1-local.zip` just after the session.
+   Alternatively take a full bug report from Developer options and transfer
+   it locally without a cloud share. Then disable snooping and restore
+   the original debugging settings. Look inside the ZIP for
+   `btsnoop_hci.log` (the path varies by build) and open it locally in
+   Wireshark. If logs are missing or payloads are filtered, record
+   `capture unavailable`; do not root the phone or bypass platform controls.
+   Keep the ZIP/capture private and outside the repo; delete local copies
+   once the sanitized report has been reviewed. Bug reports can contain
+   unrelated traffic, identifiers and other private data.
+
+## Reviewer: reduce the trace to facts, not packet dumps
+
+- Use the SDP and RFCOMM dissectors on the target connection. Match the
+  remote SDP service class UUID to the RFCOMM server channel in its
+  Protocol Descriptor List, then match the opened data DLCI to that
+  channel (account for the direction bit). Verify that the candidate
+  request and state traffic is on that DLCI, not another RFCOMM stream
+  or BLE GATT. Record the exact service UUID and channel only if the
+  mapping is unambiguous and the UUID is service-level, not a peer
+  identifier. Note observed link authentication/encryption separately:
+  it does not by itself prove use of Android's secure socket API. If
+  SDP was cached or absent, mark the mapping unresolved; obtain a fresh
+  SDP result on the bonded device and correlate it to the observed
+  channel before reviewing any probe. Do not try a UUID to fill the gap.
+- Reassemble the ordered RFCOMM data stream separately in each direction
+  (HCI fragments and RFCOMM chunks are not vendor-frame boundaries).
+  Check direction header, declared length and checksum using PROTO-01.
+  Record whether the expected body size, model marker and firmware
+  field shapes matched; never copy the serial or frame. Keep lines like
+  `session A, +NN ms, TX/RX, command, length, checksum pass/fail, model match/unknown`.
+  Include the counts of matching frames before any request on the same
+  DLCI, during idle/physical-event windows, and after each request.
+- A same-command, same-layout frame without a preceding request disproves
+  command/shape-only correlation. A second same-command frame, a frame
+  around a reconnect, or a gap in the capture must be annotated, not
+  automatically assigned to the most recent request. No capture window
+  can establish that unsolicited/late frames never occur. A timing
+  pattern, valid checksum and echo of a constant command are not an
+  independent discriminator.
+
+## Decision and handoff
+
+Submit only OS build, firmware, app version, tested run/commit as
+applicable, service evidence, relative timings/counts, validation
+booleans and remaining unknowns. Do not share ZIPs, traces, full
+screenshots, MAC addresses, serials, socket handles or host IDs.
+
+- **No exact service mapping:** no socket probe. Picker behavior unchanged.
+- **Exact service mapping plus model-shaped traffic, but no defensible
+  reply discriminator:** still no status-reading path accepted as a
+  request/reply diagnostic. If a separate connection-only diagnostic is
+  later approved, it can establish at most transport access; it does not
+  validate a model, read status or advance Ready.
+- **Exact mapping plus independently reviewed discriminator:** document
+  precisely how it excludes unsolicited, duplicate and late responses
+  across fresh connection and repeated refresh. A distinct read is worth
+  considering only after source and physical evidence establish its
+  endpoint, semantics, response format and correlation. Before a live
+  diagnostic, require synthetic tests for pre-request unsolicited frames,
+  in-flight unsolicited frames, late responses during the next request,
+  duplicates, malformed/truncated frames and cancellation. The diagnostic
+  remains opt-in, bounded, read-only and sanitized; production Ready needs
+  separate review and hardware acceptance.
+
+[pin]: https://github.com/Oppzippy/OpenSCQ30/tree/282fc22521a97f78f12f15e9a403dc27e09214c0
