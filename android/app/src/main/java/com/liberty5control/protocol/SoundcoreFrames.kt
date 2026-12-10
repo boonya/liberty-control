@@ -1,0 +1,58 @@
+package com.liberty5control.protocol
+
+private val deviceHeader = intArrayOf(0x09, 0xff, 0x00, 0x00, 0x01)
+private const val HEADER_SIZE = 9
+private const val MIN_FRAME_SIZE = HEADER_SIZE + 1
+internal const val MAX_FRAME_SIZE = 4096 // Local memory limit, not a wire limit.
+internal const val STATE_COMMAND = 0x0101
+
+internal fun ByteArray.octet(index: Int): Int = this[index].toInt() and 0xff
+
+private fun ByteArray.suffixChecksum(end: Int): Byte {
+    var sum = 0
+    for (index in 0 until end) sum += octet(index)
+    return sum.toByte()
+}
+
+/** One allowlisted read command. No general outbound encoder or notification acknowledgments. */
+internal fun stateRequest(): ByteArray =
+    byteArrayOf(0x08, 0xee.toByte(), 0, 0, 0, 0x01, 0x01, MIN_FRAME_SIZE.toByte(), 0, 0)
+        .also { it[it.lastIndex] = it.suffixChecksum(it.lastIndex) }
+
+/** Single-stream decoder; consumes complete frames synchronously and retains at most one partial frame. */
+internal class InboundFrames {
+    private val frame = ByteArray(MAX_FRAME_SIZE)
+    private var used = 0
+    private var expected = 0
+    private var failed = false
+
+    val hasPartial: Boolean get() = used != 0
+
+    fun accept(chunk: ByteArray, count: Int, onFrame: (command: Int, body: ByteArray) -> Unit) {
+        require(count in 0..chunk.size)
+        if (failed) invalidResponse()
+        for (index in 0 until count) {
+            val value = chunk.octet(index)
+            if (used < deviceHeader.size && value != deviceHeader[used]) reject()
+            frame[used++] = value.toByte()
+            if (used == HEADER_SIZE) {
+                expected = frame.octet(7) or (frame.octet(8) shl 8)
+                if (expected !in MIN_FRAME_SIZE..MAX_FRAME_SIZE) reject()
+            }
+            if (used == expected) {
+                if (frame[used - 1] != frame.suffixChecksum(used - 1)) reject()
+                val command = (frame.octet(5) shl 8) or frame.octet(6)
+                val body = frame.copyOfRange(HEADER_SIZE, used - 1)
+                used = 0
+                expected = 0
+                onFrame(command, body)
+            }
+        }
+    }
+
+    private fun reject(): Nothing {
+        failed = true
+        frame.fill(0)
+        invalidResponse()
+    }
+}
