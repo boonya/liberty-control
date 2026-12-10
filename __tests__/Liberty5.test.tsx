@@ -383,3 +383,54 @@ test('SDP timeout allows retry; switching devices clears the previous evidence',
   await act(async () => press(label));
   expect(lookupSdpServices).toHaveBeenLastCalledWith(other.id);
 });
+
+const rfcommLabel = 'Запустити експериментальну перевірку RFCOMM';
+const rfcommSuccess = 'RFCOMM-з’єднання відкрито й закрито. Протокол A3957 не перевірено.';
+
+test('RFCOMM requires explicit user action and reports transport without marking Ready', async () => {
+  const fake = fakePort();
+  const response = deferred<Result<{ outcome: 'connectedAndClosed' }>>();
+  const run = jest.fn((_id: CandidateId, _request: string) => response.promise);
+  const cancel = jest.fn();
+  render(<App port={{ ...fake.port, rfcommDiagnostic: { run, cancel } }} />);
+  await act(async () => openPicker());
+  expect(screen.queryByRole('button', { name: rfcommLabel })).toBeNull();
+  await selectCandidate();
+  expect(run).not.toHaveBeenCalled();
+  expect(screen.getByText('0cf12d31-fac3-4553-bd80-d6832e7b3957')).toBeTruthy();
+  press(rfcommLabel);
+  expect(button(rfcommLabel)).toBeDisabled();
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(run).toHaveBeenCalledWith(candidate.id, expect.any(String));
+  await act(async () => response.resolve({ ok: true, value: { outcome: 'connectedAndClosed' } }));
+  expect(screen.getByText(rfcommSuccess)).toBeTruthy();
+  expect(screen.queryByText('Керування підключено (A3957)')).toBeNull();
+  expect(fake.port.bridge.connect).not.toHaveBeenCalled();
+  expect(fake.port.bridge.refresh).not.toHaveBeenCalled();
+  expect(cancel).not.toHaveBeenCalled();
+});
+
+test('RFCOMM cancellation is request-scoped and changing the selection clears the result', async () => {
+  const fake = fakePort();
+  const other = { id: 'opaque-other' as CandidateId, label: 'Інші навушники' };
+  fake.setCandidates([candidate, other]);
+  const first = deferred<Result<{ outcome: 'connectedAndClosed' }>>();
+  const second = deferred<Result<{ outcome: 'connectedAndClosed' }>>();
+  const run = jest.fn((_id: CandidateId, _request: string) => first.promise)
+    .mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  const cancel = jest.fn();
+  render(<App port={{ ...fake.port, rfcommDiagnostic: { run, cancel } }} />);
+  await act(async () => openPicker());
+  await selectCandidate();
+  press(rfcommLabel);
+  press('Скасувати перевірку RFCOMM');
+  expect(cancel).toHaveBeenCalledWith(run.mock.calls[0][1]);
+  await act(async () => first.resolve({ ok: false, error: { code: 'cancelled', operation: 'rfcommProbe' } }));
+  expect(screen.getByText('Операцію скасовано.')).toBeTruthy();
+  press(rfcommLabel);
+  press(other.label);
+  expect(cancel).toHaveBeenLastCalledWith(run.mock.calls[1][1]);
+  expect(run.mock.calls[1][1]).not.toBe(run.mock.calls[0][1]);
+  await act(async () => second.resolve({ ok: true, value: { outcome: 'connectedAndClosed' } }));
+  expect(screen.queryByText(rfcommSuccess)).toBeNull();
+});

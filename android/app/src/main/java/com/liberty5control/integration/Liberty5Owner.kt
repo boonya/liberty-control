@@ -41,6 +41,8 @@ internal class Liberty5Owner(
     private val io = Executors.newCachedThreadPool { daemon(it, "Liberty5 RFCOMM") }
     private val close = Executors.newSingleThreadExecutor { daemon(it, "Liberty5 close") }
     private val transport = RfcommTransport(devices, verifiedProfile?.serviceUuid)
+    private val diagnosticTransport = RfcommTransport(devices, DIAGNOSTIC_UUID)
+    private var diagnostic: Diagnostic? = null
     private var state = Snapshot(UUID.randomUUID().toString())
     private var accessVersion = 0L
     private var denialHint = Permission.UNKNOWN
@@ -65,6 +67,21 @@ internal class Liberty5Owner(
         var deadlineNanos: Long = 0
     }
 
+    private class Diagnostic(
+        val client: Any,
+        val requestId: String,
+        val channel: RfcommChannel,
+        val reply: (ResultDto<Unit>) -> Unit,
+        timeoutMs: Long,
+    ) {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        var timer: ScheduledFuture<*>? = null
+        var replied = false
+        var workerDone = false
+        var aborting = false
+        @Volatile var abortRequested = false
+    }
+
     private data class Probe(
         val bluetooth: BluetoothAccess,
         val candidates: List<BondedCandidate> = emptyList(),
@@ -86,6 +103,7 @@ internal class Liberty5Owner(
 
     /** Permission hints are accepted only from a completed explicit platform request. */
     fun permissionRequested(hint: Permission, done: () -> Unit) = reducer.execute {
+        diagnostic?.let { abortDiagnostic(it, "cancelled") }
         denialHint = if (hint == Permission.DENIED || hint == Permission.BLOCKED) hint else Permission.UNKNOWN
         accessVersion++
         monitor(done = done)
@@ -95,6 +113,9 @@ internal class Liberty5Owner(
         adapterTurningOff: Boolean = false, lostKey: String? = null, unbondedKey: String? = null,
     ) = reducer.execute {
         accessVersion++
+        if (adapterTurningOff || unbondedKey != null) {
+            diagnostic?.let { abortDiagnostic(it, if (adapterTurningOff) "adapterOff" else "cancelled") }
+        }
         if (unbondedKey != null) access.execute { devices.forget(unbondedKey) }
         if (adapterTurningOff && state.bluetooth.adapter == AdapterAccess.ON) {
             invalidate(BridgeError("adapterOff", Operation.MONITOR),
@@ -140,6 +161,68 @@ internal class Liberty5Owner(
         reply(RememberedSelection(state.ownerEpoch, state.generation, remembered))
     }
 
+    /**
+     * Explicit experiment only: one secure socket, no protocol reader or streams.
+     * Keep the slot occupied until both worker and cancellation cleanup have exited.
+     */
+    fun probeRfcomm(client: Any, requestId: String, id: CandidateId, reply: (ResultDto<Unit>) -> Unit) =
+        reducer.execute {
+            val op = Operation.RFCOMM_PROBE
+            accessError()?.let { reply(failed(it, op)); return@execute }
+            if (diagnostic != null || state.channel.phase != Phase.IDLE || pending != null || closing > 0) {
+                reply(failed("busy", op))
+                return@execute
+            }
+            val channel = diagnosticTransport.reserve(id)
+            val work = Diagnostic(client, requestId, channel, reply, deadlines.openMs)
+            diagnostic = work
+            work.timer = reducer.schedule({ abortDiagnostic(work, "timeout") }, deadlines.openMs, TimeUnit.MILLISECONDS)
+            worker(io, {
+                try {
+                    if (work.abortRequested || System.nanoTime() - work.deadline >= 0) {
+                        throw TransportFailure(TransportError.CANCELLED)
+                    }
+                    channel.open()
+                } finally {
+                    channel.close()
+                }
+            }) { result ->
+                work.workerDone = true
+                if (!work.replied) {
+                    val error = if (System.nanoTime() - work.deadline >= 0) "timeout"
+                        else result.exceptionOrNull()?.let(::failureCode)
+                    replyDiagnostic(work, if (error == null) ResultDto.Ok(Unit) else failed(error, op))
+                }
+                retireDiagnostic(work)
+            }
+        }
+
+    fun cancelRfcommProbe(client: Any, requestId: String? = null) = reducer.execute {
+        diagnostic?.takeIf { it.client === client && (requestId == null || it.requestId == requestId) }
+            ?.let { abortDiagnostic(it, "cancelled") }
+    }
+
+    private fun abortDiagnostic(work: Diagnostic, code: String) {
+        if (diagnostic !== work || work.replied) return
+        work.abortRequested = true
+        work.aborting = true
+        worker(close, { work.channel.close() }) {
+            work.aborting = false
+            retireDiagnostic(work)
+        }
+        replyDiagnostic(work, failed(code, Operation.RFCOMM_PROBE))
+    }
+
+    private fun replyDiagnostic(work: Diagnostic, result: ResultDto<Unit>) {
+        work.replied = true
+        work.timer?.cancel(false)
+        deliver(work.reply, result)
+    }
+
+    private fun retireDiagnostic(work: Diagnostic) {
+        if (diagnostic === work && work.workerDone && !work.aborting) diagnostic = null
+    }
+
     fun connect(id: CandidateId, reply: (ResultDto<Snapshot>) -> Unit) = reducer.execute {
         val op = Operation.CONNECT
         accessError()?.let { reply(failed(it, op)); return@execute }
@@ -159,7 +242,7 @@ internal class Liberty5Owner(
                 return@execute
             }
         }
-        if (closing > 0) {
+        if (closing > 0 || diagnostic != null) {
             reply(failed("busy", op))
             return@execute
         }
@@ -330,6 +413,7 @@ internal class Liberty5Owner(
         }
         val lostAccess = (state.bluetooth.permission == Permission.GRANTED && !access.connectGranted) ||
             (state.bluetooth.adapter == AdapterAccess.ON && access.adapter != AdapterAccess.ON)
+        if (lostAccess && code != null) diagnostic?.let { abortDiagnostic(it, code) }
         if (code != null && (active != null || lostAccess)) {
             invalidate(BridgeError(code, Operation.MONITOR), bluetooth)
         } else if (announce || bluetooth != state.bluetooth) {
@@ -434,6 +518,7 @@ internal class Liberty5Owner(
     }
 
     private companion object {
+        val DIAGNOSTIC_UUID: UUID = UUID.fromString("0cf12d31-fac3-4553-bd80-d6832e7b3957")
         fun daemon(task: Runnable, name: String) = Thread(task, name).apply { isDaemon = true }
         fun failureCode(e: Throwable): String = when (e) {
             is TransportFailure -> e.code.wireCode

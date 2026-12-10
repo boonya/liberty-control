@@ -11,12 +11,15 @@ import type {
   CandidateId,
   Result,
   SdpEvidence,
+  RfcommEvidence,
   RememberedSelection,
   Snapshot,
 } from './liberty5Bridge';
 
 type NativeLiberty5 = Omit<Liberty5Bridge, 'observeSnapshot'> & {
   lookupSdpServices(id: CandidateId): Promise<Result<SdpEvidence>>;
+  probeRfcomm?(id: CandidateId, requestId: string): Promise<Result<RfcommEvidence>>;
+  cancelRfcommProbe?(requestId: string): void;
   addListener(name: string): void;
   removeListeners(count: number): void;
   getRememberedSelection(): Promise<RememberedSelection>;
@@ -69,6 +72,10 @@ function createPort(native: NativeLiberty5): Liberty5UiPort {
       },
     },
     lookupSdpServices: id => native.lookupSdpServices(id),
+    rfcommDiagnostic: native.probeRfcomm && native.cancelRfcommProbe ? {
+      run: (id, requestId) => native.probeRfcomm!(id, requestId),
+      cancel: requestId => native.cancelRfcommProbe!(requestId),
+    } : undefined,
     getRememberedSelection: () => native.getRememberedSelection(),
     async requestBluetoothPermission() {
       if (Number(Platform.Version) < 31) {

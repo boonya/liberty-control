@@ -1,8 +1,8 @@
 # G1 evidence runbook · A3957 / Android 17
 
 The picker worked on Android 17 with firmware 3.90; it did not open a
-control socket. Keep Connect returning `profileUnverified`. This runbook
-does not authorize an RFCOMM probe or ask the operator to transmit test packets.
+control socket. Keep normal Connect returning `profileUnverified`. The
+optional RFCOMM experiment below does not send vendor test packets.
 
 ## Optional app evidence: service UUID lookup only
 
@@ -23,11 +23,32 @@ UUIDs, or deliver a broadcast from other outstanding work for the same
 device. The broadcast has no per-request ID or freshness guarantee. It
 provides no SDP Protocol Descriptor List, RFCOMM server channel or DLCI.
 Do not infer a Classic endpoint or select a service to probe from this list.
-The app does not open a control socket, send vendor packets or advance Ready.
+SDP lookup does not open a control socket, send vendor packets or advance Ready.
 G1 stays open until the independent evidence below is reviewed. Close Liberty 5
 Control before taking the official-app trace; keep the two observations separate.
 
-## Why no RFCOMM probe yet
+## Optional app evidence: experimental RFCOMM transport only
+
+In the picker, explicitly select **your own already-bonded Liberty 5**.
+Keep the official Soundcore app closed and wait for any SDP lookup to finish.
+Tap **Запустити експериментальну перевірку RFCOMM** only if you want to open
+a temporary Bluetooth connection. The app attempts one secure RFCOMM
+connection for the exact experimental service UUID
+`0cf12d31-fac3-4553-bd80-d6832e7b3957`. It does not choose from the SDP
+results, retry automatically, fall back, read from or write to the socket,
+or send vendor data. The socket is closed after the attempt.
+
+The result is bounded to 10 seconds. Use **Скасувати перевірку RFCOMM**
+to abort; leaving the picker or backgrounding the app also cancels it.
+The app closes the socket to abort blocked connect and will not start
+another attempt while cleanup is pending. A successful result means
+Android opened and closed the RFCOMM socket, not that this is the official
+app's endpoint or that A3957 commands or status were verified. Failure
+or timeout does not establish that the service is absent. Record only the
+outcome and the environment if useful; the app does not log or persist the
+result, establish a control session, advance Ready or change the G1 gate.
+
+## Why the experiment does not validate G1
 
 At the [pinned OpenSCQ30 revision][pin], `common/device.rs` chooses a
 discovered UUID by a vendor mask or falls back to generic SPP. Neither

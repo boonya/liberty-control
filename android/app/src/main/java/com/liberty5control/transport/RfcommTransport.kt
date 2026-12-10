@@ -26,7 +26,8 @@ internal interface RfcommChannel : AutoCloseable {
  * worker that cannot be starved by those operations. The owner supplies deadlines and
  * stamps completions and serializes protocol exchanges; an open socket is not ready.
  *
- * serviceUuid has no default: only inject one backed by reviewed evidence. Null fails closed.
+ * serviceUuid has no default. Control requires a reviewed UUID; use a separate instance
+ * for a transport-only experiment. Null fails closed.
  */
 internal class RfcommTransport(
     private val devices: BondedDevices,

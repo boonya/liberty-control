@@ -27,6 +27,7 @@ internal class Liberty5Module(
     private val context: ReactApplicationContext,
     private val owner: Liberty5Owner,
 ) : ReactContextBaseJavaModule(context) {
+    private val diagnosticClient = Any()
     private val sdp = AndroidSdpDiagnostic(context.applicationContext, owner)
     private var detach: (() -> Unit)? = null
 
@@ -42,6 +43,7 @@ internal class Liberty5Module(
     }
 
     override fun invalidate() {
+        owner.cancelRfcommProbe(diagnosticClient)
         sdp.dispose()
         detach?.invoke()
         detach = null
@@ -80,6 +82,15 @@ internal class Liberty5Module(
                 }
             })
         }
+
+    @ReactMethod fun probeRfcomm(id: String, requestId: String, promise: Promise) =
+        owner.probeRfcomm(diagnosticClient, requestId, CandidateId(id)) { result ->
+            promise.resolve(result.toWire { map { putString("outcome", "connectedAndClosed") } })
+        }
+
+    @ReactMethod fun cancelRfcommProbe(requestId: String) {
+        owner.cancelRfcommProbe(diagnosticClient, requestId)
+    }
 
     @ReactMethod fun disconnectControl(promise: Promise) =
         owner.disconnect { promise.resolve(it.toWire(Snapshot::toWire)) }

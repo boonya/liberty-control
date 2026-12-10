@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AppState,
   BackHandler,
   Pressable,
   ScrollView,
@@ -16,6 +17,7 @@ import type {
   ErrorCode,
   Liberty5UiPort,
   Result,
+  RfcommEvidence,
   SdpEvidence,
   Snapshot,
 } from './liberty5Bridge';
@@ -189,6 +191,91 @@ function SdpDiagnostic({
   );
 }
 
+let nextRfcommRequest = 0;
+
+function RfcommDiagnostic({
+  id,
+  diagnostic,
+  disabled,
+}: {
+  id: CandidateId;
+  diagnostic: NonNullable<Liberty5UiPort['rfcommDiagnostic']>;
+  disabled: boolean;
+}) {
+  const request = useRef<string | null>(null);
+  const [state, setState] = useState<Result<RfcommEvidence> | 'running' | null>(null);
+  useEffect(() => {
+    const listener = AppState.addEventListener('change', next => {
+      if (next !== 'active' && request.current !== null) {
+        diagnostic.cancel(request.current);
+      }
+    });
+    return () => {
+      listener.remove();
+      const active = request.current;
+      request.current = null;
+      if (active !== null) {
+        diagnostic.cancel(active);
+      }
+    };
+  }, [diagnostic]);
+
+  async function run() {
+    if (disabled || request.current !== null) {
+      return;
+    }
+    const token = String(++nextRfcommRequest);
+    request.current = token;
+    setState('running');
+    let result: Result<RfcommEvidence>;
+    try {
+      result = await diagnostic.run(id, token);
+    } catch {
+      result = { ok: false, error: { code: 'internal', operation: 'rfcommProbe' } };
+    }
+    if (request.current === token) {
+      request.current = null;
+      setState(result);
+    }
+  }
+
+  return (
+    <View style={styles.readings}>
+      <Text style={styles.text}>
+        Лише для ваших сполучених Liberty 5: одна спроба RFCOMM без обміну даними застосунку,
+        до 10 секунд. Може коротко встановити Bluetooth-з’єднання.
+      </Text>
+      <Text style={styles.text} selectable>0cf12d31-fac3-4553-bd80-d6832e7b3957</Text>
+      <Action
+        label="Запустити експериментальну перевірку RFCOMM"
+        onPress={run}
+        disabled={disabled || state === 'running'}
+      />
+      {state === 'running' && (
+        <>
+          <Text style={styles.text} accessibilityLiveRegion="polite">Перевіряємо лише транспорт RFCOMM…</Text>
+          <Action label="Скасувати перевірку RFCOMM" onPress={() => {
+            if (request.current !== null) {
+              diagnostic.cancel(request.current);
+            }
+          }} />
+        </>
+      )}
+      {state && state !== 'running' && (
+        <Text style={styles.text} accessibilityLiveRegion="polite">
+          {state.ok
+            ? 'RFCOMM-з’єднання відкрито й закрито. Протокол A3957 не перевірено.'
+            : state.error.code === 'timeout'
+              ? 'Перевірка RFCOMM не завершилася за 10 секунд.'
+              : state.error.code === 'transportFailure'
+                ? 'Не вдалося відкрити або закрити RFCOMM-з’єднання.'
+                : errorMessage[state.error.code]}
+        </Text>
+      )}
+    </View>
+  );
+}
+
 function Picker({
   consumer,
   port,
@@ -320,6 +407,14 @@ function Picker({
           id={selection.id}
           lookup={port.lookupSdpServices}
           disabled={actionsDisabled}
+        />
+      )}
+      {selection && port.rfcommDiagnostic && (
+        <RfcommDiagnostic
+          key={selection.id}
+          id={selection.id}
+          diagnostic={port.rfcommDiagnostic}
+          disabled={actionsDisabled || snapshot.channel.phase !== 'idle'}
         />
       )}
       {selection && (

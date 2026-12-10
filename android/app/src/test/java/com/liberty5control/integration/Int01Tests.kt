@@ -18,10 +18,13 @@ import java.util.concurrent.atomic.AtomicInteger
 /** Standalone JVM checks; neither the UUID nor the response fixture is from hardware. */
 internal object Int01Tests {
     private val profile = VerifiedA3957Profile(UUID(1, 2), "synthetic INT-01 fixture")
+    private val diagnosticUuid = UUID.fromString("0cf12d31-fac3-4553-bd80-d6832e7b3957")
     private val key = "00:11:22:33:44:55"
 
     @JvmStatic fun main(args: Array<String>) {
         productionGateAndPermission()
+        diagnosticOnlyOpensAndCloses()
+        diagnosticCancellationAndTimeout()
         syntheticValidationAndInvalidation()
         switchClosesBeforeOpening()
         openTimeoutClosesAndUnblocks()
@@ -53,6 +56,51 @@ internal object Int01Tests {
         check(waitFor(owner::disconnect) == ResultDto.Ok(after))
         failure("notReady", waitFor(owner::refresh))
         check(bt.sockets.isEmpty() && store.value == null)
+    }
+
+    private fun diagnosticOnlyOpensAndCloses() {
+        val bt = Peer().apply { expectedUuid = diagnosticUuid; transportOnly = true }
+        val store = MemoryStore()
+        val owner = Liberty5Owner(BondedDevices(bt), store, null)
+        val id = candidate(owner)
+        val before = snapshot(owner)
+        val client = Any()
+        failure("candidateNotFound", waitFor<ResultDto<Unit>> {
+            owner.probeRfcomm(client, "unknown", CandidateId("stale"), it)
+        })
+        check(bt.sockets.isEmpty())
+        ok(waitFor<ResultDto<Unit>> { owner.probeRfcomm(client, "valid", id, it) })
+        val socket = bt.nextSocket()
+        check(socket.opened.count == 0L && socket.closed.count == 0L)
+        check(snapshot(owner) == before && store.value == null)
+        failure("profileUnverified", waitFor { owner.connect(id, it) })
+        check(bt.sockets.isEmpty())
+    }
+
+    private fun diagnosticCancellationAndTimeout() {
+        for (cancel in listOf(true, false)) {
+            val bt = Peer().apply { expectedUuid = diagnosticUuid; transportOnly = true; blockOpen = true }
+            val deadlines = if (cancel) Deadlines() else Deadlines(openMs = 800)
+            val owner = Liberty5Owner(BondedDevices(bt), MemoryStore(), null, deadlines)
+            val id = candidate(owner)
+            val before = snapshot(owner)
+            val client = Any()
+            val probe = start<ResultDto<Unit>> { owner.probeRfcomm(client, "first", id, it) }
+            val socket = bt.nextSocket()
+            socket.opened.waitDone()
+            if (cancel) {
+                owner.cancelRfcommProbe(Any(), "first")
+                owner.cancelRfcommProbe(client, "stale")
+                failure("busy", waitFor { owner.connect(id, it) })
+                failure("busy", waitFor<ResultDto<Unit>> { owner.probeRfcomm(client, "second", id, it) })
+                check(!probe.isDone)
+                owner.cancelRfcommProbe(client, "first")
+            }
+            failure(if (cancel) "cancelled" else "timeout", probe.await())
+            socket.closed.waitDone()
+            socket.connectExited.waitDone()
+            check(snapshot(owner) == before && bt.sockets.isEmpty())
+        }
     }
 
     private fun syntheticValidationAndInvalidation() {
@@ -206,6 +254,8 @@ internal object Int01Tests {
         @Volatile var enabled = true
         @Volatile var bonded = true
         @Volatile var second = false
+        var expectedUuid = profile.serviceUuid
+        var transportOnly = false
         @Volatile var blockOpen = false
         @Volatile var blockList: CountDownLatch? = null
         val listEntered = CountDownLatch(1)
@@ -226,15 +276,15 @@ internal object Int01Tests {
             override val nativeKey = key
             override val label = key
             override fun createSecureRfcommSocket(serviceUuid: UUID): RfcommSocket {
-                check(serviceUuid == profile.serviceUuid)
+                check(serviceUuid == expectedUuid)
                 check(socketCount.incrementAndGet() == 1)
-                return Socket(blockOpen) { socketCount.decrementAndGet() }.also { sockets.add(it) }
+                return Socket(blockOpen, transportOnly) { socketCount.decrementAndGet() }.also { sockets.add(it) }
             }
         }
         fun nextSocket(): Socket = checkNotNull(sockets.poll(5, TimeUnit.SECONDS))
     }
 
-    private class Socket(private val blockOpen: Boolean, private val onClose: () -> Unit) : RfcommSocket {
+    private class Socket(private val blockOpen: Boolean, private val transportOnly: Boolean, private val onClose: () -> Unit) : RfcommSocket {
         val opened = CountDownLatch(1)
         val connectExited = CountDownLatch(1)
         val closed = CountDownLatch(1)
@@ -251,12 +301,16 @@ internal object Int01Tests {
             reads.add(ByteArray(0))
         }
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            check(!transportOnly) { "Probe invoked read" }
             val part = checkNotNull(reads.poll(5, TimeUnit.SECONDS))
             if (part.isEmpty()) throw IOException()
             part.copyInto(buffer, offset)
             return part.size
         }
-        override fun write(buffer: ByteArray, offset: Int, length: Int) { writes.add(length) }
+        override fun write(buffer: ByteArray, offset: Int, length: Int) {
+            check(!transportOnly) { "Probe invoked write" }
+            writes.add(length)
+        }
         fun nextWrite() { check(writes.poll(5, TimeUnit.SECONDS) == 10) }
     }
 
