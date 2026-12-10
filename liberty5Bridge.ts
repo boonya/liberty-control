@@ -1,0 +1,96 @@
+// Wire DTOs shared with INT-01. IDs are opaque and scoped to an owner epoch.
+export type CandidateId = string & { readonly __candidateId: unique symbol };
+export type HostId = string & { readonly __hostId: unique symbol };
+export type Candidate = { id: CandidateId; label: string };
+export type Permission = 'unknown' | 'granted' | 'denied' | 'blocked';
+export type Adapter = 'unknown' | 'unavailable' | 'off' | 'on';
+export type Phase =
+  | 'idle'
+  | 'connecting'
+  | 'validating'
+  | 'ready'
+  | 'disconnecting';
+export type ErrorCode =
+  | 'permissionDenied'
+  | 'permissionBlocked'
+  | 'adapterUnavailable'
+  | 'adapterOff'
+  | 'candidateNotFound'
+  | 'busy'
+  | 'notReady'
+  | 'timeout'
+  | 'cancelled'
+  | 'transportLost'
+  | 'transportFailure'
+  | 'profileUnverified'
+  | 'incompatibleProfile'
+  | 'invalidResponse'
+  | 'internal';
+export type BridgeError = {
+  code: ErrorCode;
+  operation: 'list' | 'connect' | 'disconnect' | 'refresh' | 'monitor';
+};
+export type Observed<T> = { value: T; observedAtMs: number };
+export type BatteryReading =
+  | { scale: 'percent'; value: number }
+  | { scale: 'steps'; value: number; max: number };
+export type Battery = {
+  left: BatteryReading | null;
+  right: BatteryReading | null;
+  case: BatteryReading | null;
+};
+export type AmbientMode = 'normal' | 'anc' | 'transparency';
+export type Capability = 'unknown' | 'supported' | 'unsupported';
+export type Host = { id: HostId; label: string | null };
+export type Multipoint = {
+  capability: Capability;
+  enabled: Observed<boolean> | null;
+  hostsCapability: Capability;
+  hosts: Observed<Host[]> | null;
+};
+export type Snapshot = {
+  ownerEpoch: string;
+  generation: number;
+  revision: number;
+  bluetooth: { permission: Permission; adapter: Adapter };
+  channel: {
+    phase: Phase;
+    candidateId: CandidateId | null;
+    error: BridgeError | null;
+  };
+  profile: { model: 'A3957'; validatedAtMs: number } | null;
+  battery: Observed<Battery> | null;
+  ambient: Observed<AmbientMode> | null;
+  multipoint: Multipoint;
+};
+export type Result<T> = { ok: true; value: T } | { ok: false; error: BridgeError };
+export type BondedCandidates = {
+  ownerEpoch: string;
+  generation: number;
+  candidates: Candidate[];
+};
+export type Liberty5Bridge = {
+  listBondedCandidates(): Promise<Result<BondedCandidates>>;
+  getSnapshot(): Promise<Snapshot>;
+  observeSnapshot(listener: (s: Snapshot) => void): () => void;
+  connect(id: CandidateId): Promise<Result<Snapshot>>;
+  disconnectControl(): Promise<Result<Snapshot>>;
+  refresh(): Promise<Result<Snapshot>>;
+};
+
+// UI-only companion to the bridge contract, scoped to the current bonded list.
+export type RememberedSelection = {
+  ownerEpoch: string;
+  generation: number;
+  candidateId: CandidateId | null;
+};
+
+// Permission requests are explicit user actions;
+// after request completion, the bridge must expose the updated access state.
+export type Liberty5UiPort = {
+  bridge: Liberty5Bridge;
+  getRememberedSelection?(): Promise<RememberedSelection>;
+  requestBluetoothPermission(): Promise<void>;
+  openAppSettings(): Promise<void>;
+  openBluetoothSettings(): Promise<void>;
+};

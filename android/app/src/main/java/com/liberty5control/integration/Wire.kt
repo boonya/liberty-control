@@ -1,0 +1,71 @@
+package com.liberty5control.integration
+
+import com.liberty5control.bluetooth.AdapterAccess
+import com.liberty5control.bluetooth.BondedCandidate
+import com.liberty5control.bluetooth.CandidateId
+
+internal enum class Permission(val wire: String) {
+    UNKNOWN("unknown"), GRANTED("granted"), DENIED("denied"), BLOCKED("blocked");
+}
+internal enum class Phase(val wire: String) {
+    IDLE("idle"), CONNECTING("connecting"), VALIDATING("validating"), READY("ready"), DISCONNECTING("disconnecting");
+}
+internal enum class Operation(val wire: String) {
+    LIST("list"), CONNECT("connect"), DISCONNECT("disconnect"), REFRESH("refresh"), MONITOR("monitor");
+}
+internal enum class Capability(val wire: String) {
+    UNKNOWN("unknown"), SUPPORTED("supported"), UNSUPPORTED("unsupported");
+}
+internal enum class Ambient(val wire: String) {
+    NORMAL("normal"), ANC("anc"), TRANSPARENCY("transparency");
+}
+internal data class BluetoothDto(
+    val permission: Permission = Permission.UNKNOWN,
+    val adapter: AdapterAccess = AdapterAccess.UNKNOWN,
+)
+internal data class BridgeError(val code: String, val operation: Operation)
+internal data class ChannelDto(
+    val phase: Phase = Phase.IDLE,
+    val candidateId: CandidateId? = null,
+    val error: BridgeError? = null,
+)
+internal data class ProfileDto(val validatedAtMs: Long, val model: String = "A3957")
+internal data class Observed<T>(val value: T, val observedAtMs: Long)
+internal sealed interface BatteryReadingDto {
+    val value: Int
+    data class Percent(override val value: Int) : BatteryReadingDto
+    data class Steps(override val value: Int, val max: Int) : BatteryReadingDto
+}
+internal data class BatteryDto(
+    val left: BatteryReadingDto?, val right: BatteryReadingDto?, val case: BatteryReadingDto?,
+)
+@JvmInline
+internal value class HostId(val value: String)
+internal data class HostDto(val id: HostId, val label: String?)
+internal data class MultipointDto(
+    val capability: Capability = Capability.UNKNOWN,
+    val enabled: Observed<Boolean>? = null,
+    val hostsCapability: Capability = Capability.UNKNOWN,
+    val hosts: Observed<List<HostDto>>? = null,
+)
+internal data class Snapshot(
+    val ownerEpoch: String,
+    val generation: Long = 0,
+    val revision: Long = 0,
+    val bluetooth: BluetoothDto = BluetoothDto(),
+    val channel: ChannelDto = ChannelDto(),
+    val profile: ProfileDto? = null,
+    val battery: Observed<BatteryDto>? = null,
+    val ambient: Observed<Ambient>? = null,
+    val multipoint: MultipointDto = MultipointDto(),
+)
+internal data class BondedList(
+    val ownerEpoch: String, val generation: Long, val candidates: List<BondedCandidate>,
+)
+internal data class RememberedSelection(
+    val ownerEpoch: String, val generation: Long, val candidateId: CandidateId?,
+)
+internal sealed interface ResultDto<out T> {
+    data class Ok<T>(val value: T) : ResultDto<T>
+    data class Failed(val error: BridgeError) : ResultDto<Nothing>
+}

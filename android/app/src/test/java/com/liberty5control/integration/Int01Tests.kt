@@ -1,0 +1,272 @@
+package com.liberty5control.integration
+
+import com.liberty5control.bluetooth.AdapterAccess
+import com.liberty5control.bluetooth.BondedDevice
+import com.liberty5control.bluetooth.BondedDevices
+import com.liberty5control.bluetooth.CandidateId
+import com.liberty5control.bluetooth.ClassicBluetooth
+import com.liberty5control.protocol.VerifiedA3957Profile
+import com.liberty5control.transport.RfcommSocket
+import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+/** Standalone JVM checks; neither the UUID nor the response fixture is from hardware. */
+internal object Int01Tests {
+    private val profile = VerifiedA3957Profile(UUID(1, 2), "synthetic INT-01 fixture")
+    private val key = "00:11:22:33:44:55"
+
+    @JvmStatic fun main(args: Array<String>) {
+        productionGateAndPermission()
+        syntheticValidationAndInvalidation()
+        switchClosesBeforeOpening()
+        openTimeoutClosesAndUnblocks()
+        refreshTimeoutClearsAndDisconnectPreempts()
+        broadcastCancelsStaleList()
+        println("INT-01 synthetic lifecycle checks passed")
+    }
+
+    private fun productionGateAndPermission() {
+        val bt = Peer().apply { granted = false }
+        val store = MemoryStore()
+        val owner = Liberty5Owner(BondedDevices(bt), store, null)
+        check(snapshot(owner).bluetooth.permission == Permission.UNKNOWN)
+        failure("permissionDenied", waitFor(owner::list))
+        waitFor<Unit> { done -> owner.permissionRequested(Permission.DENIED) { done(Unit) } }
+        check(snapshot(owner).bluetooth.permission == Permission.DENIED)
+        waitFor<Unit> { done -> owner.permissionRequested(Permission.BLOCKED) { done(Unit) } }
+        failure("permissionBlocked", waitFor(owner::list))
+        bt.granted = true
+        bt.enabled = false
+        failure("adapterOff", waitFor(owner::list))
+        bt.enabled = true
+        val candidate = ok(waitFor(owner::list)).candidates.single()
+        check(candidate.id.value != key && candidate.label == "Bluetooth device")
+        failure("profileUnverified", waitFor { owner.connect(candidate.id, it) })
+        val after = snapshot(owner)
+        check(after.channel.phase == Phase.IDLE && after.profile == null && after.generation == 1L)
+        check(after.channel.error?.code == "profileUnverified")
+        check(waitFor(owner::disconnect) == ResultDto.Ok(after))
+        failure("notReady", waitFor(owner::refresh))
+        check(bt.sockets.isEmpty() && store.value == null)
+    }
+
+    private fun syntheticValidationAndInvalidation() {
+        val bt = Peer()
+        val store = MemoryStore()
+        val owner = Liberty5Owner(BondedDevices(bt), store, profile, utcMillis = { 1234 })
+        val events = LinkedBlockingQueue<Snapshot>()
+        val detach = owner.observe { events.add(it) }
+        check(events.poll(5, TimeUnit.SECONDS)?.revision == 0L)
+        val candidate = candidate(owner)
+        val connect = start<ResultDto<Snapshot>> { owner.connect(candidate, it) }
+        val first = bt.nextSocket()
+        first.nextWrite()
+        val waiting = snapshot(owner)
+        check(waiting.channel.phase == Phase.VALIDATING && waiting.profile == null)
+        failure("busy", waitFor { owner.connect(candidate, it) })
+        first.reads.add(response())
+        val ready = ok(connect.await())
+        check(ready.channel.phase == Phase.READY && ready.profile?.validatedAtMs == 1234L)
+        check(ready.battery?.value?.left == BatteryReadingDto.Steps(3, 9))
+        check(ready.multipoint.enabled?.value == false && ready.multipoint.hosts == null)
+        store.saved.waitDone()
+
+        val refresh = start(owner::refresh)
+        first.nextWrite()
+        failure("busy", waitFor(owner::refresh))
+        bt.granted = false
+        val invalidated = snapshot(owner)
+        failure("cancelled", refresh.await())
+        first.closed.waitDone()
+        check(invalidated.generation > ready.generation && invalidated.revision > ready.revision)
+        check(invalidated.channel.phase == Phase.IDLE)
+        check(invalidated.profile == null && invalidated.battery == null && invalidated.ambient == null)
+        check(invalidated.multipoint == MultipointDto())
+        check(ok(waitFor(owner::disconnect)) == invalidated)
+        detach()
+        detach()
+        snapshot(owner) // Fence past listener removal.
+        events.clear()
+        bt.granted = true
+        snapshot(owner)
+        check(events.isEmpty())
+
+        val restarted = Liberty5Owner(BondedDevices(bt), store, null)
+        val remapped = candidate(restarted)
+        val hint = waitFor(restarted::rememberedSelection)
+        check(remapped != candidate && hint.candidateId == remapped && hint.ownerEpoch != ready.ownerEpoch)
+        check(snapshot(restarted).let { it.channel.phase == Phase.IDLE && it.profile == null })
+        bt.bonded = false
+        restarted.systemChanged(unbondedKey = key)
+        check(ok(waitFor(restarted::list)).candidates.isEmpty())
+        check(waitFor(restarted::rememberedSelection).candidateId == null)
+        check(bt.sockets.isEmpty())
+    }
+
+    private fun switchClosesBeforeOpening() {
+        val bt = Peer().apply { second = true }
+        val owner = Liberty5Owner(BondedDevices(bt), MemoryStore(), profile)
+        val candidates = ok(waitFor(owner::list)).candidates
+        val old = start<ResultDto<Snapshot>> { owner.connect(candidates[0].id, it) }
+        val first = bt.nextSocket()
+        first.nextWrite()
+        val next = start<ResultDto<Snapshot>> { owner.connect(candidates[1].id, it) }
+        failure("cancelled", old.await())
+        val second = bt.nextSocket()
+        check(first.closed.count == 0L)
+        second.nextWrite()
+        second.reads.add(response())
+        check(ok(next.await()).channel.candidateId == candidates[1].id)
+        owner.systemChanged(adapterTurningOff = true)
+        val after = snapshot(owner)
+        second.closed.waitDone()
+        check(after.channel.phase == Phase.IDLE && after.profile == null)
+    }
+
+    private fun openTimeoutClosesAndUnblocks() {
+        val bt = Peer().apply { blockOpen = true }
+        val owner = Liberty5Owner(BondedDevices(bt), MemoryStore(), profile, Deadlines(openMs = 400))
+        val id = candidate(owner)
+        val connect = start<ResultDto<Snapshot>> { owner.connect(id, it) }
+        val socket = bt.nextSocket()
+        socket.opened.waitDone()
+        failure("timeout", connect.await())
+        socket.closed.waitDone()
+        socket.connectExited.waitDone()
+        check(snapshot(owner).channel.phase == Phase.IDLE && socket.writes.isEmpty())
+    }
+
+    private fun refreshTimeoutClearsAndDisconnectPreempts() {
+        val bt = Peer()
+        val owner = Liberty5Owner(BondedDevices(bt), MemoryStore(), profile, Deadlines(refreshMs = 800))
+        val id = candidate(owner)
+        val connecting = start<ResultDto<Snapshot>> { owner.connect(id, it) }
+        val first = bt.nextSocket()
+        first.nextWrite()
+        val disconnected = ok(waitFor(owner::disconnect))
+        first.closed.waitDone()
+        failure("cancelled", connecting.await())
+        check(disconnected.channel.phase == Phase.IDLE && disconnected.profile == null)
+
+        val reconnecting = start<ResultDto<Snapshot>> { owner.connect(id, it) }
+        val second = bt.nextSocket()
+        second.nextWrite()
+        second.reads.add(response())
+        ok(reconnecting.await())
+        val stale = start(owner::refresh)
+        second.nextWrite()
+        failure("timeout", stale.await())
+        second.closed.waitDone()
+        second.reads.add(response())
+        val after = snapshot(owner)
+        check(after.channel.phase == Phase.IDLE && after.channel.error?.code == "timeout")
+        check(after.profile == null && after.battery == null && after.multipoint.enabled == null)
+    }
+
+    private fun broadcastCancelsStaleList() {
+        val bt = Peer()
+        val owner = Liberty5Owner(BondedDevices(bt), MemoryStore(), null)
+        snapshot(owner)
+        val hold = CountDownLatch(1)
+        bt.blockList = hold
+        val list = start(owner::list)
+        bt.listEntered.await(5, TimeUnit.SECONDS).also { check(it) }
+        owner.systemChanged()
+        // The owner handles the broadcast while the enumeration worker is still blocked.
+        waitFor(owner::rememberedSelection)
+        hold.countDown()
+        failure("cancelled", list.await())
+    }
+
+    private fun snapshot(owner: Liberty5Owner) = waitFor<Snapshot>(owner::snapshot)
+    private fun candidate(owner: Liberty5Owner): CandidateId = ok(waitFor(owner::list)).candidates.first().id
+    private fun <T> ok(value: ResultDto<T>): T = (value as ResultDto.Ok).value
+    private fun failure(code: String, result: ResultDto<*>) =
+        check((result as? ResultDto.Failed)?.error?.code == code) { "expected $code, got $result" }
+    private fun <T> start(command: ((T) -> Unit) -> Unit) =
+        CompletableFuture<T>().also { future -> command { future.complete(it) } }
+    private fun <T> waitFor(command: ((T) -> Unit) -> Unit): T = start(command).await()
+    private fun <T> CompletableFuture<T>.await(): T = get(5, TimeUnit.SECONDS)
+    private fun CountDownLatch.waitDone() { check(await(5, TimeUnit.SECONDS)) }
+
+    private class MemoryStore : SelectionStore {
+        @Volatile var value: String? = null
+        val saved = CountDownLatch(1)
+        override fun load() = value
+        override fun save(nativeKey: String) { value = nativeKey; saved.countDown() }
+    }
+
+    private class Peer : ClassicBluetooth {
+        @Volatile var granted = true
+        @Volatile var enabled = true
+        @Volatile var bonded = true
+        @Volatile var second = false
+        @Volatile var blockOpen = false
+        @Volatile var blockList: CountDownLatch? = null
+        val listEntered = CountDownLatch(1)
+        val sockets = LinkedBlockingQueue<Socket>()
+        private val socketCount = AtomicInteger()
+        override fun checkWorkerThread() = Unit
+        override fun hasConnectPermission() = granted
+        override fun adapterAccess() = if (enabled) AdapterAccess.ON else AdapterAccess.OFF
+        override fun bondedDevices(): List<BondedDevice> {
+            check(granted)
+            blockList?.let { listEntered.countDown(); it.waitDone() }
+            return buildList {
+                if (bonded) add(device(key))
+                if (second) add(device("headphones-two"))
+            }
+        }
+        private fun device(key: String) = object : BondedDevice {
+            override val nativeKey = key
+            override val label = key
+            override fun createSecureRfcommSocket(serviceUuid: UUID): RfcommSocket {
+                check(serviceUuid == profile.serviceUuid)
+                check(socketCount.incrementAndGet() == 1)
+                return Socket(blockOpen) { socketCount.decrementAndGet() }.also { sockets.add(it) }
+            }
+        }
+        fun nextSocket(): Socket = checkNotNull(sockets.poll(5, TimeUnit.SECONDS))
+    }
+
+    private class Socket(private val blockOpen: Boolean, private val onClose: () -> Unit) : RfcommSocket {
+        val opened = CountDownLatch(1)
+        val connectExited = CountDownLatch(1)
+        val closed = CountDownLatch(1)
+        val reads = LinkedBlockingQueue<ByteArray>()
+        val writes = LinkedBlockingQueue<Int>()
+        override fun connect() {
+            opened.countDown()
+            try { if (blockOpen) { closed.waitDone(); throw IOException() } }
+            finally { connectExited.countDown() }
+        }
+        override fun close() {
+            onClose()
+            closed.countDown()
+            reads.add(ByteArray(0))
+        }
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            val part = checkNotNull(reads.poll(5, TimeUnit.SECONDS))
+            if (part.isEmpty()) throw IOException()
+            part.copyInto(buffer, offset)
+            return part.size
+        }
+        override fun write(buffer: ByteArray, offset: Int, length: Int) { writes.add(length) }
+        fun nextWrite() { check(writes.poll(5, TimeUnit.SECONDS) == 10) }
+    }
+
+    private fun response(): ByteArray {
+        val body = ByteArray(154).apply {
+            this[2] = 3
+            "64.9701.28".encodeToByteArray().copyInto(this, 6)
+            "3957001122334455".encodeToByteArray().copyInto(this, 16)
+        }
+        val data = byteArrayOf(9, -1, 0, 0, 1, 1, 1, 164.toByte(), 0) + body
+        return data + data.sumOf { it.toInt() }.toByte()
+    }
+}
