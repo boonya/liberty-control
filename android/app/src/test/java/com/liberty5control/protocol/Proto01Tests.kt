@@ -27,7 +27,20 @@ internal object Proto01Tests {
         malformedResponses(frame)
         compareModeObservations()
         planOfflineModeTransitions()
+        encodeOfflineModeFrame()
         println("PROTO-01 synthetic JVM checks passed")
+    }
+
+    private fun encodeOfflineModeFrame() {
+        val observation = byteArrayOf(0, 0x52, 1, 2, 1, 0, 3)
+        val candidate = planOfflineA3957ModeTransition(observation, A3957Ambient.TRANSPARENCY)
+        check(candidate is A3957ModeTransitionPlan.OfflineCandidate)
+        val expected = byteArrayOf(8, -18, 0, 0, 0, 6, -127, 17, 0, 1, 0x52, 1, 2, 1, 0, 3, 0xe8.toByte())
+        val frame = encodeOfflineA3957ModeFrame(candidate)
+        check(frame.contentEquals(expected))
+        frame.fill(0)
+        check(encodeOfflineA3957ModeFrame(candidate).contentEquals(expected))
+        check(stateRequest().contentEquals(request))
     }
 
     private fun planOfflineModeTransitions() {

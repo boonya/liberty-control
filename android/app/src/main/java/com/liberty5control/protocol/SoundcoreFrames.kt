@@ -20,6 +20,20 @@ internal fun stateRequest(): ByteArray =
     byteArrayOf(0x08, 0xee.toByte(), 0, 0, 0, 0x01, 0x01, MIN_FRAME_SIZE.toByte(), 0, 0)
         .also { it[it.lastIndex] = it.suffixChecksum(it.lastIndex) }
 
+/**
+ * Offline wire-format fixture only. Do not send: the candidate has no verified
+ * device/session provenance, and firmware preservation has not been established.
+ */
+internal fun encodeOfflineA3957ModeFrame(candidate: A3957ModeTransitionPlan.OfflineCandidate): ByteArray {
+    val body = candidate.copyBlock()
+    require(body.size == 7)
+    val size = MIN_FRAME_SIZE + body.size
+    val frame = byteArrayOf(0x08, 0xee.toByte(), 0, 0, 0, 0x06, 0x81.toByte(), size.toByte(), 0) +
+        body + byteArrayOf(0)
+    frame[frame.lastIndex] = frame.suffixChecksum(frame.lastIndex)
+    return frame
+}
+
 /** Single-stream decoder; consumes complete frames synchronously and retains at most one partial frame. */
 internal class InboundFrames {
     private val frame = ByteArray(MAX_FRAME_SIZE)

@@ -4,7 +4,7 @@
 an A3957 mode-change packet, but does not establish that it preserves
 all other sound-mode settings on firmware 3.90. The in-app diagnostic reuses the Kotlin
 comparator on the existing experimental read-only stream. A separate offline planner
-is not wired into the app. There is no command encoder, new transport path or mutation. The
+is not wired into the app. The offline wire-format encoder has no live callers; there is no new transport path or mutation. The
 [G1 smoke test](liberty5-g1-evidence.md) does not supply a verified,
 fresh settings snapshot or any write evidence.
 
@@ -92,6 +92,13 @@ There are no live callers. The standalone JVM suite exercises synthetic fixtures
 for all six directions, same-selector requests, byte preservation with varied
 settings, and rejection of malformed, reserved, transient and opaque values.
 No repeat physical switching test is needed for this offline work.
+
+The offline encoder wraps only an accepted `OfflineCandidate` in the
+Soundcore host frame with command `06 81`, a total length of 17 bytes,
+and the existing additive checksum. This is an independent Kotlin
+implementation of the documented wire layout, not a port of the
+OpenSCQ30 serializer or migration controller. A fixed synthetic vector
+checks framing and checksum; no frame is sent to hardware.
 
 ## In-app diagnostic: manual use
 
