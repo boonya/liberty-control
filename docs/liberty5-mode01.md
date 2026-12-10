@@ -1,9 +1,10 @@
-# MODE-01 · Ambient mode preservation (offline review)
+# MODE-01 · Read-only ambient-mode comparison
 
 **Decision: Bluetooth writes remain deferred.** The pinned reference describes how to construct
 an A3957 mode-change packet, but does not establish that it preserves
-all other sound-mode settings on firmware 3.90. Only an offline Kotlin comparator was added; there is no planner,
-encoder, new transport path or mutation. The
+all other sound-mode settings on firmware 3.90. The in-app diagnostic reuses the Kotlin
+comparator on the existing experimental read-only stream. There is no planner, encoder,
+new transport path or mutation. The
 [G1 smoke test](liberty5-g1-evidence.md) does not supply a verified,
 fresh settings snapshot or any write evidence.
 
@@ -43,8 +44,8 @@ References are relative to [OpenSCQ30 at the PROTO-01 pin][pin].
   step. It does not interpret a success/error payload or independently
   read back that step. The controller may retry on timeout. This is
   not evidence of apply, safe retry, or unambiguous correlation.
-  Current PROTO-01 observations expose only the ambient selector from
-  this block and cannot serve as a fresh full settings baseline.
+  The read-only diagnostic compares validated observations; it cannot
+  establish a fresh full settings baseline for a write.
 
 ## Offline comparison
 
@@ -71,6 +72,34 @@ that a write was accepted, that a refresh caused either observation, that
 dormant settings persist after returning to a mode, or that anything
 outside this block was preserved. No raw bytes are exposed via G1 or the
 UI. Synthetic fixtures run with the [PROTO-01 standalone JVM checks](liberty5-protocol.md#synthetic-checks-standalone-jvm-no-android-sdk-or-apk).
+
+## In-app diagnostic: manual use
+
+1. In Liberty 5 Control, select bonded Liberty 5 earbuds and start the **experimental
+   read-only** connection. Wait for observed status. The comparison is not available in
+   the device picker before connection, the one-shot probes, or production Connect.
+2. Tap **Зберегти початковий стан** (save baseline). This opts in and uses the latest
+   validated A3957 state frame already received on that connection.
+3. Switch ambient mode using an earbud control. Alternatively, use the official
+   Soundcore app **only if both apps can coexist without interrupting the experimental
+   connection**. If Soundcore takes over the connection, start a new baseline after
+   reconnecting and use the earbud controls instead. Do not compare across connections.
+4. Tap **Порівняти з останнім спостереженням** (compare with latest observation).
+   If there is no newer validated frame, the app says so; wait and try again. There is
+   no polling, new request or automatic retry. The stream retains its existing single
+   RequestState at connection time; the diagnostic buttons send nothing to the earbuds.
+5. The summary shows observed selectors, names of differing modeled settings,
+   and whether wind detection differed, or why comparison was inconclusive. The newer
+   sample becomes the next baseline after each comparison with a newer frame (including
+   an inconclusive one). The comparison uses the latest frame, not necessarily every
+   intermediate frame. A later reception may contain identical or repeated state;
+   receipt order is not proof of freshness, cause, or an app write. An empty diff
+   does not establish preservation.
+6. Tap **Очистити порівняння** to forget the baseline and summary, or disconnect.
+   They are held in memory only, and cleared on session retirement (including loss
+   of access or malformed stream data) or native module invalidation. The diagnostic
+   exposes no bytes, device identifiers, or setting values other than the two mode
+   labels. Report only the sanitized summary.
 
 ## Remaining hardware gate
 

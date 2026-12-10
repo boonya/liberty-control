@@ -94,14 +94,14 @@ internal class A3957StatusReader(
 
 /** Single experimental observation. The inbound opcode is shared with unsolicited state. */
 internal fun observeA3957State(channel: RfcommChannel, sendRequest: Boolean, checkActive: () -> Unit) =
-    streamA3957State(channel, sendRequest, checkActive) { false }
+    streamA3957State(channel, sendRequest, checkActive) { _, _ -> false }
 
 /** One decoder per socket and at most one write. No request/reply association is inferred. */
 internal fun streamA3957State(
     channel: RfcommChannel,
     sendRequest: Boolean,
     checkActive: () -> Unit,
-    onStatus: (A3957Status) -> Boolean,
+    onStatus: (A3957Status, ByteArray) -> Boolean,
 ) {
     val decoder = InboundFrames()
     val chunk = ByteArray(512)
@@ -114,13 +114,13 @@ internal fun streamA3957State(
         val count = channel.read(chunk)
         checkActive()
         if (count !in 1..chunk.size) invalidResponse()
-        val observations = mutableListOf<A3957Status>()
+        val observations = mutableListOf<Pair<A3957Status, ByteArray>>()
         decoder.accept(chunk, count) { command, body ->
-            if (command == STATE_COMMAND) observations.add(decodeState(body))
+            if (command == STATE_COMMAND) observations.add(decodeState(body) to body.copyOfRange(119, 126))
         }
-        for (status in observations) {
+        for ((status, modeBlock) in observations) {
             checkActive()
-            if (!onStatus(status)) return
+            if (!onStatus(status, modeBlock)) return
         }
     }
 }

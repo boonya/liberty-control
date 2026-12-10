@@ -5,6 +5,9 @@ import com.liberty5control.bluetooth.BondedDevice
 import com.liberty5control.bluetooth.BondedDevices
 import com.liberty5control.bluetooth.CandidateId
 import com.liberty5control.bluetooth.ClassicBluetooth
+import com.liberty5control.protocol.A3957Ambient
+import com.liberty5control.protocol.A3957ModeComparison
+import com.liberty5control.protocol.A3957ModeSetting
 import com.liberty5control.protocol.VerifiedA3957Profile
 import com.liberty5control.transport.RfcommSocket
 import java.io.IOException
@@ -28,6 +31,7 @@ internal object Int01Tests {
         experimentalStateObservation()
         experimentalStateReadTimeout()
         liveReadOnlyObservesAndClears()
+        liveModeComparisonIsOptInAndSessionBound()
         liveReadOnlyInitialObservationIsBounded()
         syntheticValidationAndInvalidation()
         switchClosesBeforeOpening()
@@ -201,6 +205,73 @@ internal object Int01Tests {
         check(retired.generation > first.generation && retired.channel.phase == Phase.IDLE)
         check(retired.battery == null && retired.ambient == null && retired.multipoint == MultipointDto())
         detach()
+    }
+
+    private fun liveModeComparisonIsOptInAndSessionBound() {
+        val bt = Peer().apply { expectedUuid = diagnosticUuid }
+        val owner = Liberty5Owner(BondedDevices(bt), MemoryStore(), null, utcMillis = { 42L })
+        val id = candidate(owner)
+        val connected = start<ResultDto<Snapshot>> { owner.connectReadOnly(id, it) }
+        val socket = bt.nextSocket()
+        socket.nextWrite()
+        socket.reads.add(response())
+        val first = ok(connected.await())
+        val client = Any()
+        fun run(action: ModeAction, context: Snapshot = first, caller: Any = client) =
+            waitFor<Boolean> { owner.modeDiagnostic(caller, action, context.ownerEpoch, context.generation.toDouble(), it) }
+        fun diag() = snapshot(owner).modeDiagnostic
+        fun receive(frame: ByteArray, left: Int) {
+            val seen = CompletableFuture<Snapshot>()
+            val detach = owner.observe {
+                if (it.battery?.value?.left == BatteryReadingDto.Steps(left, 9)) seen.complete(it)
+            }
+            socket.reads.add(frame)
+            check(seen.await().battery?.observedAtMs == 42L)
+            detach()
+        }
+
+        check(diag() == null && !run(ModeAction.COMPARE))
+        check(run(ModeAction.CAPTURE) && diag() == ModeDiagnostic.BaselineSaved)
+        check(!run(ModeAction.CLEAR, caller = Any()))
+        check(run(ModeAction.COMPARE) && diag() == ModeDiagnostic.NoNewerFrame)
+        // The newest frame wins, not an earlier unread update in the stream.
+        receive(response(left = 4, ambient = 1), 4)
+        receive(response(left = 5, ambient = 2, strengths = 0x20, wind = 2), 5)
+        check(run(ModeAction.COMPARE))
+        check(diag() == ModeDiagnostic.Summary(A3957ModeComparison.Compared(
+            A3957Ambient.ANC, A3957Ambient.NORMAL, setOf(A3957ModeSetting.MANUAL_STRENGTH), true,
+        )))
+        check(run(ModeAction.COMPARE) && diag() == ModeDiagnostic.NoNewerFrame)
+        // A new frame with identical mode bytes and the same clock reading is still an observation.
+        receive(response(left = 6, ambient = 2, strengths = 0x20, wind = 2), 6)
+        check(run(ModeAction.COMPARE))
+        check(diag() == ModeDiagnostic.Summary(A3957ModeComparison.Compared(
+            A3957Ambient.NORMAL, A3957Ambient.NORMAL, emptySet(), false,
+        )))
+        receive(response(left = 7, wind = 4), 7)
+        check(run(ModeAction.COMPARE))
+        check(diag() == ModeDiagnostic.Summary(A3957ModeComparison.Inconclusive.UNSUPPORTED_ENCODING))
+        check(run(ModeAction.CLEAR) && diag() == null)
+        check(run(ModeAction.CAPTURE))
+        owner.clearModeDiagnostic(client)
+        check(diag() == null && !run(ModeAction.COMPARE))
+        check(run(ModeAction.CAPTURE))
+        check(socket.writes.isEmpty())
+        ok(waitFor(owner::disconnect))
+        check(diag() == null && !run(ModeAction.CAPTURE))
+
+        val reconnected = start<ResultDto<Snapshot>> { owner.connectReadOnly(id, it) }
+        val other = bt.nextSocket()
+        other.nextWrite()
+        other.reads.add(response())
+        val fresh = ok(reconnected.await())
+        check(!run(ModeAction.CAPTURE) && diag() == null)
+        check(run(ModeAction.CAPTURE, fresh))
+        // A malformed frame retires the stream and must not become a comparison sample.
+        val bad = response().also { it[it.lastIndex] = (it.last() + 1).toByte() }
+        other.reads.add(bad)
+        other.closed.waitDone()
+        check(diag() == null && !run(ModeAction.CAPTURE, fresh) && other.writes.isEmpty())
     }
 
     private fun liveReadOnlyInitialObservationIsBounded() {
@@ -436,10 +507,14 @@ internal object Int01Tests {
         fun nextWrite() { check(writes.poll(5, TimeUnit.SECONDS) == 10) }
     }
 
-    private fun response(left: Int = 3, ambient: Int = 0, multipoint: Int = 0): ByteArray {
+    private fun response(
+        left: Int = 3, ambient: Int = 0, multipoint: Int = 0, strengths: Int = 0x10, wind: Int = 0,
+    ): ByteArray {
         val body = ByteArray(154).apply {
             this[2] = left.toByte()
             this[119] = ambient.toByte()
+            this[120] = strengths.toByte()
+            this[123] = wind.toByte()
             this[130] = multipoint.toByte()
             "64.9701.28".encodeToByteArray().copyInto(this, 6)
             "3957001122334455".encodeToByteArray().copyInto(this, 16)

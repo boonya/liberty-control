@@ -7,6 +7,7 @@ import com.liberty5control.bluetooth.BondedDevice
 import com.liberty5control.bluetooth.BondedDevices
 import com.liberty5control.bluetooth.CandidateId
 import com.liberty5control.protocol.A3957Status
+import com.liberty5control.protocol.compareA3957Modes
 import com.liberty5control.protocol.A3957StatusReader
 import com.liberty5control.protocol.observeA3957State
 import com.liberty5control.protocol.streamA3957State
@@ -61,7 +62,12 @@ internal class Liberty5Owner(
         val channel: RfcommChannel,
         val reader: A3957StatusReader,
         val readOnly: Boolean,
-    )
+    ) {
+        // Only the latest validated mode block and, after opt-in, one older block.
+        var latestMode: ByteArray? = null
+        var baselineMode: ByteArray? = null
+        var modeClient: Any? = null
+    }
     private class Work(
         val epoch: String, val generation: Long, val operation: Operation,
         val reply: (ResultDto<Snapshot>) -> Unit,
@@ -334,6 +340,63 @@ internal class Liberty5Owner(
         else read(begin(op, reply, deadlines.refreshMs), active)
     }
 
+    fun modeDiagnostic(
+        client: Any,
+        action: ModeAction,
+        epoch: String,
+        generation: Double,
+        reply: (Boolean) -> Unit,
+    ) = reducer.execute {
+        val active = session
+        val latest = active?.latestMode
+        if (epoch != state.ownerEpoch || generation != state.generation.toDouble() ||
+            active == null || latest == null || accessError() != null ||
+            state.channel.phase != Phase.READ_ONLY_OBSERVED ||
+            (active.modeClient != null && active.modeClient !== client)
+        ) {
+            reply(false)
+            return@execute
+        }
+
+        val next = when (action) {
+            ModeAction.CAPTURE -> {
+                active.modeClient = client
+                active.baselineMode = latest
+                ModeDiagnostic.BaselineSaved
+            }
+            ModeAction.COMPARE -> {
+                val baseline = active.baselineMode
+                if (baseline == null) {
+                    reply(false)
+                    return@execute
+                }
+                // A new decoded frame owns a new array, even if its contents or timestamp
+                // match. Other snapshot revisions cannot be mistaken for a reception.
+                if (baseline === latest) ModeDiagnostic.NoNewerFrame
+                else {
+                    active.baselineMode = latest
+                    ModeDiagnostic.Summary(compareA3957Modes(baseline, latest))
+                }
+            }
+            ModeAction.CLEAR -> {
+                active.modeClient = null
+                active.baselineMode = null
+                null
+            }
+        }
+        publish(state.copy(modeDiagnostic = next))
+        reply(true)
+    }
+
+    fun clearModeDiagnostic(client: Any) = reducer.execute {
+        val active = session
+        if (active != null && active.modeClient === client) {
+            active.modeClient = null
+            active.baselineMode = null
+            publish(state.copy(modeDiagnostic = null))
+        }
+    }
+
     private fun open(work: Work, id: CandidateId, key: String) {
         try {
             val readOnly = work.operation == Operation.CONNECT_READ_ONLY
@@ -369,13 +432,14 @@ internal class Liberty5Owner(
                     isActive() && (pending !== work || currentBeforeDeadline(work, active))
                 }.get()
                 if (!allowed) throw TransportFailure(TransportError.CANCELLED)
-            }) { status ->
+            }) { status, modeBlock ->
                 devices.resolve(active.id)
                 // Apply backpressure: at most one pending frame on the reducer.
                 reducer.submit<Boolean> {
                     if (!isActive()) return@submit false
                     val first = pending === work
                     if (first && !currentBeforeDeadline(work, active)) return@submit false
+                    active.latestMode = modeBlock
                     publish(observed(active.id, status, readOnly = true))
                     if (first) finish(work, ResultDto.Ok(state))
                     true
@@ -557,6 +621,9 @@ internal class Liberty5Owner(
     }
 
     private fun retire(active: Session, done: (String?) -> Unit = {}) {
+        active.latestMode = null
+        active.baselineMode = null
+        active.modeClient = null
         closing++
         worker(close, { active.channel.close() }) { result ->
             closing--
@@ -576,7 +643,7 @@ internal class Liberty5Owner(
 
     private fun cleared(channel: ChannelDto, bump: Boolean = false): Snapshot = state.copy(
         generation = state.generation + if (bump) 1 else 0,
-        channel = channel, profile = null, battery = null, ambient = null, multipoint = MultipointDto(),
+        channel = channel, profile = null, battery = null, ambient = null, multipoint = MultipointDto(), modeDiagnostic = null,
     )
 
     private fun publish(next: Snapshot) {

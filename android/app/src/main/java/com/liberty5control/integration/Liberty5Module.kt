@@ -12,6 +12,7 @@ import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.uimanager.ViewManager
 import com.liberty5control.bluetooth.CandidateId
+import com.liberty5control.protocol.A3957ModeComparison
 import java.util.Locale
 
 internal class Liberty5Package(private val owner: Liberty5Owner) : ReactPackage {
@@ -44,6 +45,7 @@ internal class Liberty5Module(
 
     override fun invalidate() {
         owner.cancelRfcommProbe(diagnosticClient)
+        owner.clearModeDiagnostic(diagnosticClient)
         sdp.dispose()
         detach?.invoke()
         detach = null
@@ -110,6 +112,16 @@ internal class Liberty5Module(
 
     @ReactMethod fun refresh(promise: Promise) =
         owner.refresh { promise.resolve(it.toWire(Snapshot::toWire)) }
+
+    @ReactMethod fun modeDiagnostic(action: String, epoch: String, generation: Double, promise: Promise) {
+        val command = when (action) {
+            "capture" -> ModeAction.CAPTURE
+            "compare" -> ModeAction.COMPARE
+            "clear" -> ModeAction.CLEAR
+            else -> { promise.resolve(false); return }
+        }
+        owner.modeDiagnostic(diagnosticClient, command, epoch, generation) { promise.resolve(it) }
+    }
 
     @ReactMethod fun permissionRequestCompleted(result: String, promise: Promise) {
         val hint = when (result) {
@@ -187,6 +199,26 @@ private fun BatteryReadingDto.toWire() = map {
         }
     }
 }
+private fun ModeDiagnostic.toWire() = map {
+    when (val diagnostic = this@toWire) {
+        ModeDiagnostic.BaselineSaved -> putString("kind", "baselineSaved")
+        ModeDiagnostic.NoNewerFrame -> putString("kind", "noNewerFrame")
+        is ModeDiagnostic.Summary -> when (val comparison = diagnostic.comparison) {
+            is A3957ModeComparison.Inconclusive -> {
+                putString("kind", "inconclusive")
+                putString("reason", comparison.name.lowercase(Locale.ROOT))
+            }
+            is A3957ModeComparison.Compared -> {
+                putString("kind", "compared")
+                putString("before", Ambient.valueOf(comparison.before.name).wire)
+                putString("after", Ambient.valueOf(comparison.after.name).wire)
+                putArray("changedSettings", comparison.changedSettings.map { it.name.lowercase(Locale.ROOT) }.toWire())
+                putBoolean("windDetectionChanged", comparison.windDetectionChanged)
+            }
+        }
+    }
+}
+
 private fun Snapshot.toWire() = map {
     putString("ownerEpoch", ownerEpoch)
     integer("generation", generation)
@@ -213,6 +245,7 @@ private fun Snapshot.toWire() = map {
             mapOrNull("case", it.case?.toWire())
         })
     })
+    mapOrNull("modeDiagnostic", modeDiagnostic?.toWire())
     mapOrNull("ambient", ambient?.toWire { putString("value", it.wire) })
     putMap("multipoint", map {
         putString("capability", multipoint.capability.wire)

@@ -524,3 +524,59 @@ test('explicit live read-only action shows observations, not Ready or Refresh, a
   await act(async () => press('Відключити'));
   expect(screen.queryByText(/3 \/ 9/)).toBeNull();
 });
+
+test('mode comparison is opt-in and renders the sanitized same-session summary', async () => {
+  const live: Snapshot = {
+    ...ready,
+    profile: null,
+    channel: { ...ready.channel, phase: 'readOnlyObserved' },
+  };
+  const fake = fakePort(live);
+  const modeDiagnostic = jest.fn(async () => true);
+  const port: Liberty5UiPort = {
+    ...fake.port,
+    bridge: { ...fake.port.bridge, modeDiagnostic },
+  };
+  render(<App port={port} />);
+  const capture = 'Зберегти початковий стан';
+  const compare = 'Порівняти з останнім спостереженням';
+  await screen.findByRole('button', { name: capture });
+  expect(modeDiagnostic).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: compare })).toBeNull();
+
+  await act(async () => press(capture));
+  expect(modeDiagnostic).toHaveBeenLastCalledWith('capture', live.ownerEpoch, live.generation);
+  await act(async () => fake.emit({ ...live, revision: 4, modeDiagnostic: { kind: 'baselineSaved' } }));
+  await act(async () => press(compare));
+  expect(modeDiagnostic).toHaveBeenLastCalledWith('compare', live.ownerEpoch, live.generation);
+  await act(async () => fake.emit({ ...live, revision: 5, modeDiagnostic: { kind: 'noNewerFrame' } }));
+  expect(screen.getByText('Новішого кадру ще не спостерігали.')).toBeTruthy();
+
+  await act(async () => fake.emit({
+    ...live,
+    revision: 6,
+    modeDiagnostic: { kind: 'inconclusive', reason: 'unsupported_encoding' },
+  }));
+  expect(screen.getByText(/непідтримуваний формат/)).toBeTruthy();
+  await act(async () => fake.emit({
+    ...live,
+    revision: 7,
+    modeDiagnostic: {
+      kind: 'compared',
+      before: 'anc',
+      after: 'normal',
+      changedSettings: ['wind_suppression'],
+      windDetectionChanged: false,
+    },
+  }));
+  expect(screen.getByText(/Шумозаглушення → Звичайний.*приглушення шуму вітру/)).toBeTruthy();
+  expect(screen.getByText(/не доказ причини чи збереження/)).toBeTruthy();
+  expect(screen.queryByText(/opaque-earbuds|owner-a/)).toBeNull();
+
+  await act(async () => press('Очистити порівняння'));
+  expect(modeDiagnostic).toHaveBeenLastCalledWith('clear', live.ownerEpoch, live.generation);
+  await act(async () => fake.emit({ ...initial, generation: 2, revision: 8 }));
+  expect(screen.queryByRole('button', { name: compare })).toBeNull();
+  expect(screen.queryByText(/Шумозаглушення → Звичайний/)).toBeNull();
+  expect(fake.port.bridge.refresh).not.toHaveBeenCalled();
+});

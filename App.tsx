@@ -11,11 +11,14 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import type {
+  AmbientMode,
   BatteryReading,
   Candidate,
   CandidateId,
   ErrorCode,
   Liberty5UiPort,
+  ModeAction,
+  ModeSetting,
   Result,
   RfcommEvidence,
   A3957StateEvidence,
@@ -474,6 +477,102 @@ function Picker({
   );
 }
 
+const modeNames: Record<AmbientMode, string> = {
+  anc: 'Шумозаглушення',
+  transparency: 'Прозорість',
+  normal: 'Звичайний',
+};
+const modeSettingNames: Record<ModeSetting, string> = {
+  manual_strength: 'ручний рівень шумозаглушення',
+  adaptive_strength: 'адаптивний рівень шумозаглушення',
+  transparency_profile: 'профіль прозорості',
+  anc_profile: 'профіль шумозаглушення',
+  wind_suppression: 'приглушення шуму вітру',
+  transportation_profile: 'транспортний профіль',
+};
+
+function ModeComparison({
+  snapshot,
+  run,
+  disabled,
+}: {
+  snapshot: Snapshot;
+  run: NonNullable<Liberty5UiPort['bridge']['modeDiagnostic']>;
+  disabled: boolean;
+}) {
+  const busy = useRef(false);
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const diagnostic = snapshot.modeDiagnostic;
+  async function act(action: ModeAction) {
+    if (busy.current || disabled) {
+      return;
+    }
+    busy.current = true;
+    setPending(true);
+    setFailed(false);
+    try {
+      setFailed(!(await run(action, snapshot.ownerEpoch, snapshot.generation)));
+    } catch {
+      setFailed(true);
+    } finally {
+      busy.current = false;
+      setPending(false);
+    }
+  }
+
+  return (
+    <>
+      <Text style={styles.text}>Порівняння режимів · лише читання</Text>
+      <Text style={styles.text}>
+        Збережіть стан у пам’яті, перемкніть режим на навушниках і порівняйте
+        з останнім спостереженням. Порівняння не змінює режим і не запитує стан.
+      </Text>
+      <Action
+        label={diagnostic ? 'Зберегти новий початковий стан' : 'Зберегти початковий стан'}
+        onPress={() => act('capture')}
+        disabled={disabled || pending}
+      />
+      {diagnostic && (
+        <>
+          <Action
+            label="Порівняти з останнім спостереженням"
+            onPress={() => act('compare')}
+            disabled={disabled || pending}
+          />
+          <Action
+            label="Очистити порівняння"
+            onPress={() => act('clear')}
+            disabled={disabled || pending}
+          />
+        </>
+      )}
+      <Text style={styles.text} accessibilityLiveRegion="polite">
+        {failed ? 'Дія недоступна для поточного спостереження.' :
+          diagnostic?.kind === 'baselineSaved' ? 'Початковий стан збережено в пам’яті.' :
+          diagnostic?.kind === 'noNewerFrame' ? 'Новішого кадру ще не спостерігали.' :
+          diagnostic?.kind === 'inconclusive' ?
+            diagnostic.reason === 'opaque_sensitivity_changed'
+              ? 'Порівняння непевне: відрізняється поле з невідомим значенням.'
+              : 'Порівняння непевне: непідтримуваний формат налаштувань.' :
+          diagnostic?.kind === 'compared' ?
+            `${modeNames[diagnostic.before]} → ${modeNames[diagnostic.after]}. ` +
+            (diagnostic.changedSettings.length
+              ? `Відмінності: ${diagnostic.changedSettings.map(setting => modeSettingNames[setting]).join(', ')}. `
+              : 'У перевірених налаштуваннях відмінностей не спостерігали. ') +
+            (diagnostic.windDetectionChanged ? 'Ознака вітру відрізняється.' : 'Ознака вітру збігається.')
+          : null}
+      </Text>
+      {(diagnostic?.kind === 'compared' || diagnostic?.kind === 'inconclusive') && (
+        <Text style={styles.text}>
+          Це лише два спостереження, не доказ причини чи збереження налаштувань.
+          Останній кадр є початковим для наступного порівняння.
+        </Text>
+      )}
+    </>
+  );
+}
+
 function Screens({ port }: { port?: Liberty5UiPort }) {
   const [screen, setScreen] = useState<Screen>('home');
   const [selection, setSelection] = useState<{
@@ -555,6 +654,14 @@ function Screens({ port }: { port?: Liberty5UiPort }) {
           <>
             <Text style={styles.text}>Стан спостережено · лише читання (експериментально)</Text>
             <Observations snapshot={snapshot} />
+            {port?.bridge.modeDiagnostic && (
+              <ModeComparison
+                key={`${snapshot.ownerEpoch}:${snapshot.generation}`}
+                snapshot={snapshot}
+                run={port.bridge.modeDiagnostic}
+                disabled={pending !== null}
+              />
+            )}
           </>
         )}
         {ready && snapshot && (

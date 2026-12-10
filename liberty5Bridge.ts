@@ -49,6 +49,28 @@ export type Multipoint = {
   hostsCapability: Capability;
   hosts: Observed<Host[]> | null;
 };
+export type ModeSetting =
+  | 'manual_strength'
+  | 'adaptive_strength'
+  | 'transparency_profile'
+  | 'anc_profile'
+  | 'wind_suppression'
+  | 'transportation_profile';
+export type ModeDiagnostic =
+  | { kind: 'baselineSaved' }
+  | { kind: 'noNewerFrame' }
+  | {
+      kind: 'inconclusive';
+      reason: 'wrong_length' | 'unsupported_encoding' | 'opaque_sensitivity_changed';
+    }
+  | {
+      kind: 'compared';
+      before: AmbientMode;
+      after: AmbientMode;
+      changedSettings: ModeSetting[];
+      windDetectionChanged: boolean;
+    };
+export type ModeAction = 'capture' | 'compare' | 'clear';
 export type Snapshot = {
   ownerEpoch: string;
   generation: number;
@@ -63,6 +85,7 @@ export type Snapshot = {
   battery: Observed<Battery> | null;
   ambient: Observed<AmbientMode> | null;
   multipoint: Multipoint;
+  modeDiagnostic?: ModeDiagnostic | null;
 };
 export type Result<T> = { ok: true; value: T } | { ok: false; error: BridgeError };
 export type BondedCandidates = {
@@ -78,6 +101,7 @@ export type Liberty5Bridge = {
   connectReadOnly?(id: CandidateId): Promise<Result<Snapshot>>;
   disconnectControl(): Promise<Result<Snapshot>>;
   refresh(): Promise<Result<Snapshot>>;
+  modeDiagnostic?(action: ModeAction, epoch: string, generation: number): Promise<boolean>;
 };
 
 export type SdpEvidence = {

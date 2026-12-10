@@ -3,6 +3,7 @@ package com.liberty5control.integration
 import com.liberty5control.bluetooth.AdapterAccess
 import com.liberty5control.bluetooth.BondedCandidate
 import com.liberty5control.bluetooth.CandidateId
+import com.liberty5control.protocol.A3957ModeComparison
 
 internal enum class Permission(val wire: String) {
     UNKNOWN("unknown"), GRANTED("granted"), DENIED("denied"), BLOCKED("blocked");
@@ -50,6 +51,14 @@ internal data class MultipointDto(
     val hostsCapability: Capability = Capability.UNKNOWN,
     val hosts: Observed<List<HostDto>>? = null,
 )
+internal sealed interface ModeDiagnostic {
+    object BaselineSaved : ModeDiagnostic
+    object NoNewerFrame : ModeDiagnostic
+    data class Summary(val comparison: A3957ModeComparison) : ModeDiagnostic
+}
+
+internal enum class ModeAction { CAPTURE, COMPARE, CLEAR }
+
 internal data class Snapshot(
     val ownerEpoch: String,
     val generation: Long = 0,
@@ -60,6 +69,7 @@ internal data class Snapshot(
     val battery: Observed<BatteryDto>? = null,
     val ambient: Observed<Ambient>? = null,
     val multipoint: MultipointDto = MultipointDto(),
+    val modeDiagnostic: ModeDiagnostic? = null,
 )
 internal data class BondedList(
     val ownerEpoch: String, val generation: Long, val candidates: List<BondedCandidate>,

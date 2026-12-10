@@ -40,6 +40,9 @@ function createPort(native: NativeLiberty5): Liberty5UiPort {
       connectReadOnly: native.connectReadOnly ? id => native.connectReadOnly!(id) : undefined,
       disconnectControl: () => native.disconnectControl(),
       refresh: () => native.refresh(),
+      modeDiagnostic: native.modeDiagnostic
+        ? (action, epoch, generation) => native.modeDiagnostic!(action, epoch, generation)
+        : undefined,
       observeSnapshot(listener) {
         let active = true;
         let latest: Snapshot | undefined;
