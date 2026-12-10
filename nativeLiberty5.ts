@@ -21,6 +21,7 @@ type NativeLiberty5 = Omit<Liberty5Bridge, 'observeSnapshot'> & {
   lookupSdpServices(id: CandidateId): Promise<Result<SdpEvidence>>;
   probeRfcomm?(id: CandidateId, requestId: string): Promise<Result<RfcommEvidence>>;
   probeA3957State?(id: CandidateId, requestId: string): Promise<Result<A3957StateEvidence>>;
+  probeA3957Passive?(id: CandidateId, requestId: string): Promise<Result<A3957StateEvidence>>;
   cancelRfcommProbe?(requestId: string): void;
   addListener(name: string): void;
   removeListeners(count: number): void;
@@ -80,6 +81,10 @@ function createPort(native: NativeLiberty5): Liberty5UiPort {
     } : undefined,
     a3957StateDiagnostic: native.probeA3957State && native.cancelRfcommProbe ? {
       run: (id, requestId) => native.probeA3957State!(id, requestId),
+      cancel: requestId => native.cancelRfcommProbe!(requestId),
+    } : undefined,
+    a3957PassiveDiagnostic: native.probeA3957Passive && native.cancelRfcommProbe ? {
+      run: (id, requestId) => native.probeA3957Passive!(id, requestId),
       cancel: requestId => native.cancelRfcommProbe!(requestId),
     } : undefined,
     getRememberedSelection: () => native.getRememberedSelection(),

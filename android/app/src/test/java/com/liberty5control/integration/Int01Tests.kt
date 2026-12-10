@@ -106,17 +106,23 @@ internal object Int01Tests {
     }
 
     private fun experimentalStateObservation() {
-        for (valid in listOf(true, false)) {
+        for (passive in listOf(true, false)) for (valid in listOf(true, false)) {
             val bt = Peer().apply { expectedUuid = diagnosticUuid }
             val store = MemoryStore()
             val owner = Liberty5Owner(BondedDevices(bt), store, null)
             val id = candidate(owner)
             val before = snapshot(owner)
             val client = Any()
-            val probe = start<ResultDto<Unit>> { owner.probeA3957State(client, "state", id, it) }
+            val run = if (passive) owner::probeA3957Passive else owner::probeA3957State
+            val probe = start<ResultDto<Unit>> { run(client, "state", id, it) }
             val socket = bt.nextSocket()
-            socket.nextWrite()
-            check(socket.lastWrite?.contentEquals(byteArrayOf(8, -18, 0, 0, 0, 1, 1, 10, 0, 2)) == true)
+            if (!passive) {
+                socket.nextWrite()
+                check(socket.lastWrite?.contentEquals(byteArrayOf(8, -18, 0, 0, 0, 1, 1, 10, 0, 2)) == true)
+            }
+            socket.readEntered.waitDone()
+            val other = if (passive) owner::probeA3957State else owner::probeA3957Passive
+            failure("busy", waitFor<ResultDto<Unit>> { other(client, "other-mode", id, it) })
             failure("busy", waitFor<ResultDto<Unit>> { owner.probeRfcomm(client, "transport", id, it) })
             val frame = response()
             if (!valid) frame[frame.lastIndex] = (frame.last() + 1).toByte()
@@ -124,6 +130,7 @@ internal object Int01Tests {
             socket.reads.add(frame.copyOfRange(31, frame.size))
             if (valid) ok(probe.await()) else failure("invalidResponse", probe.await())
             socket.closed.waitDone()
+            if (passive) check(socket.lastWrite == null)
             check(socket.writes.isEmpty() && bt.sockets.isEmpty())
             check(snapshot(owner) == before && store.value == null)
             failure("profileUnverified", waitFor { owner.connect(id, it) })
@@ -131,22 +138,25 @@ internal object Int01Tests {
     }
 
     private fun experimentalStateReadTimeout() {
-        for (cancel in listOf(true, false)) {
+        for (passive in listOf(true, false)) for (cancel in listOf(true, false)) {
             val bt = Peer().apply { expectedUuid = diagnosticUuid }
             val owner = Liberty5Owner(BondedDevices(bt), MemoryStore(), null,
                 Deadlines(openMs = if (cancel) 5_000 else 800))
             val id = candidate(owner)
             val before = snapshot(owner)
             val client = Any()
-            val probe = start<ResultDto<Unit>> { owner.probeA3957State(client, "state", id, it) }
+            val run = if (passive) owner::probeA3957Passive else owner::probeA3957State
+            val probe = start<ResultDto<Unit>> { run(client, "state", id, it) }
             val socket = bt.nextSocket()
-            socket.nextWrite()
+            if (!passive) socket.nextWrite()
             socket.readEntered.waitDone()
             if (cancel) owner.cancelRfcommProbe(client, "state")
             val result = probe.await()
             failure(if (cancel) "cancelled" else "timeout", result)
-            check((result as ResultDto.Failed).error.operation == Operation.A3957_STATE_PROBE)
+            val expectedOperation = if (passive) Operation.A3957_PASSIVE_PROBE else Operation.A3957_STATE_PROBE
+            check((result as ResultDto.Failed).error.operation == expectedOperation)
             socket.closed.waitDone()
+            if (passive) check(socket.lastWrite == null)
             check(snapshot(owner) == before && socket.writes.isEmpty() && bt.sockets.isEmpty())
         }
     }

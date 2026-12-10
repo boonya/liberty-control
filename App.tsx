@@ -198,13 +198,15 @@ function RfcommDiagnostic({
   id,
   diagnostic,
   disabled,
-  stateProbe = false,
+  mode = 'transport',
 }: {
   id: CandidateId;
   diagnostic: NonNullable<Liberty5UiPort['rfcommDiagnostic' | 'a3957StateDiagnostic']>;
-  stateProbe?: boolean;
+  mode?: 'transport' | 'request' | 'passive';
   disabled: boolean;
 }) {
+  const stateProbe = mode !== 'transport';
+  const passive = mode === 'passive';
   const request = useRef<string | null>(null);
   const [state, setState] = useState<Result<RfcommEvidence | A3957StateEvidence> | 'running' | null>(null);
   useEffect(() => {
@@ -234,7 +236,7 @@ function RfcommDiagnostic({
     try {
       result = await diagnostic.run(id, token);
     } catch {
-      result = { ok: false, error: { code: 'internal', operation: stateProbe ? 'a3957StateProbe' : 'rfcommProbe' } };
+      result = { ok: false, error: { code: 'internal', operation: passive ? 'a3957PassiveProbe' : stateProbe ? 'a3957StateProbe' : 'rfcommProbe' } };
     }
     if (request.current === token) {
       request.current = null;
@@ -245,20 +247,22 @@ function RfcommDiagnostic({
   return (
     <View style={styles.readings}>
       <Text style={styles.text}>
-        {stateProbe
+        {passive
+          ? 'Лише для ваших сполучених Liberty 5: слухаємо стан A3957 до 10 секунд на окремому RFCOMM-з’єднанні, не надсилаючи даних застосунку.'
+          : stateProbe
           ? 'Лише для ваших сполучених Liberty 5: одна спроба RFCOMM і один запит читання стану A3957, до 10 секунд. Стан може надійти без запиту.'
           : 'Лише для ваших сполучених Liberty 5: одна спроба RFCOMM без обміну даними застосунку, до 10 секунд. Може коротко встановити Bluetooth-з’єднання.'}
       </Text>
       <Text style={styles.text} selectable>0cf12d31-fac3-4553-bd80-d6832e7b3957</Text>
       <Action
-        label={stateProbe ? "Запустити експериментальне читання стану A3957" : "Запустити експериментальну перевірку RFCOMM"}
+        label={passive ? "Запустити пасивне спостереження стану A3957" : stateProbe ? "Запустити експериментальне читання стану A3957" : "Запустити експериментальну перевірку RFCOMM"}
         onPress={run}
         disabled={disabled || state === 'running'}
       />
       {state === 'running' && (
         <>
           <Text style={styles.text} accessibilityLiveRegion="polite">{stateProbe ? "Шукаємо коректний стан A3957…" : "Перевіряємо лише транспорт RFCOMM…"}</Text>
-          <Action label={stateProbe ? "Скасувати читання стану A3957" : "Скасувати перевірку RFCOMM"} onPress={() => {
+          <Action label={passive ? "Скасувати пасивне спостереження A3957" : stateProbe ? "Скасувати читання стану A3957" : "Скасувати перевірку RFCOMM"} onPress={() => {
             if (request.current !== null) {
               diagnostic.cancel(request.current);
             }
@@ -269,11 +273,15 @@ function RfcommDiagnostic({
         <Text style={styles.text} accessibilityLiveRegion="polite">
           {state.ok
             ? state.value.outcome === 'validA3957StateObserved'
-              ? 'Отримано коректний стан A3957. Його зв’язок із запитом не підтверджено. З’єднання закрито.'
+              ? passive
+                ? 'Отримано коректний стан A3957 без надсилання даних застосунку. З’єднання закрито.'
+                : 'Отримано коректний стан A3957. Його зв’язок із запитом не підтверджено. З’єднання закрито.'
               : 'RFCOMM-з’єднання відкрито й закрито. Протокол A3957 не перевірено.'
             : stateProbe
               ? 'Коректний стан A3957 не підтверджено. ' + (state.error.code === 'timeout'
-                ? 'Спроба не завершилася за 10 секунд.'
+                ? passive
+                  ? 'Спроба не завершилася за 10 секунд. Це не виключає надходження стану без запиту.'
+                  : 'Спроба не завершилася за 10 секунд.'
                 : errorMessage[state.error.code])
               : state.error.code === 'timeout'
               ? 'Перевірка RFCOMM не завершилася за 10 секунд.'
@@ -432,7 +440,16 @@ function Picker({
           key={`state-${selection.id}`}
           id={selection.id}
           diagnostic={port.a3957StateDiagnostic}
-          stateProbe
+          mode="request"
+          disabled={actionsDisabled || snapshot.channel.phase !== 'idle'}
+        />
+      )}
+      {selection && port.a3957PassiveDiagnostic && (
+        <RfcommDiagnostic
+          key={`passive-${selection.id}`}
+          id={selection.id}
+          diagnostic={port.a3957PassiveDiagnostic}
+          mode="passive"
           disabled={actionsDisabled || snapshot.channel.phase !== 'idle'}
         />
       )}
