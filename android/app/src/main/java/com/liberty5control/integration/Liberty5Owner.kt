@@ -15,6 +15,7 @@ import com.liberty5control.protocol.compareA3957Modes
 import com.liberty5control.protocol.A3957StatusReader
 import com.liberty5control.protocol.A3957Observation
 import com.liberty5control.protocol.observeA3957State
+import com.liberty5control.protocol.stateRequest
 import com.liberty5control.protocol.streamA3957State
 import com.liberty5control.protocol.ProtocolFailure
 import com.liberty5control.protocol.VerifiedA3957Profile
@@ -426,7 +427,15 @@ internal class Liberty5Owner(
                     !finished && session === active && pending == null &&
                         active.latestMode === sample && fresh() && accessError() == null
                 }.get()
-                if (permitted) active.channel.write(packet)
+                if (permitted) {
+                    active.channel.write(packet)
+                    // Ask once for a fresh observation. The existing stream owns all reads;
+                    // a later observation is not a correlated write acknowledgment.
+                    val canRequest = reducer.submit<Boolean> {
+                        !finished && session === active && pending == null && accessError() == null
+                    }.get()
+                    if (canRequest) active.channel.write(stateRequest())
+                }
                 permitted
             }) { result ->
                 if (!finished) {

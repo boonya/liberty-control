@@ -226,8 +226,16 @@ internal object Int01Tests {
         check(socket.writes.isEmpty())
         check(trial(Ambient.TRANSPARENCY) == "sent")
         check(socket.writes.poll(5, TimeUnit.SECONDS) == 17)
+        check(socket.writes.poll(5, TimeUnit.SECONDS) == 10)
         check(snapshot(owner).ambient?.value == Ambient.ANC)
         check(trial(Ambient.NORMAL) == "used" && socket.writes.isEmpty())
+        val transparency = CompletableFuture<Snapshot>()
+        val detach = owner.observe {
+            if (it.ambient?.value == Ambient.TRANSPARENCY) transparency.complete(it)
+        }
+        socket.reads.add(response(ambient = 1, strengths = 0x20, wind = 0))
+        check(transparency.await().generation == first.generation)
+        detach()
         ok(waitFor(owner::disconnect))
         check(trial(Ambient.NORMAL) == "blocked")
     }

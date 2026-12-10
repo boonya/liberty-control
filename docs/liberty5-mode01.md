@@ -185,3 +185,21 @@ This is a report of switching and read-side behavior, not a record of all six
 ordered transitions, nondefault settings preservation, or app-originated writes.
 
 [pin]: https://github.com/Oppzippy/OpenSCQ30/tree/282fc22521a97f78f12f15e9a403dc27e09214c0/lib/src/devices/soundcore
+
+## First app-triggered hardware trial
+
+With the signed test build from `db1b429`, the owner selected Transparency
+while ANC was active. The earbuds switched and Liberty 5 Control displayed
+the command-sent message, but its displayed mode stayed unchanged.
+After disconnecting, the owner independently confirmed in Soundcore that
+Transparency was active and that the checked subsettings were unchanged.
+
+This is evidence for one successful ANC-to-Transparency trial, not for
+all transitions or settings profiles. The unchanged display does not show
+whether a post-write frame was absent, ignored, or not surfaced. Keep
+the requested target distinct from observed state; do not silently
+promote the target to an observation or retry the write automatically.
+
+The trial now requests state once after the mode write on the same socket.
+Only validated stream observations update the displayed mode; the read is
+not treated as an acknowledgment, and neither command is retried.
