@@ -429,8 +429,10 @@ internal class Liberty5Owner(
                 }.get()
                 if (permitted) {
                     active.channel.write(packet)
-                    // Ask once for a fresh observation. The existing stream owns all reads;
-                    // a later observation is not a correlated write acknowledgment.
+                    // Give firmware time to apply the mode before the one readback request.
+                    // This is on the I/O worker; the existing stream still owns all reads.
+                    TimeUnit.MILLISECONDS.sleep(400)
+                    // Recheck the session after the delay; a later observation is not an ACK.
                     val canRequest = reducer.submit<Boolean> {
                         !finished && session === active && pending == null && accessError() == null
                     }.get()

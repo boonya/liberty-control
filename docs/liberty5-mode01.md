@@ -203,3 +203,26 @@ promote the target to an observation or retry the write automatically.
 The trial now requests state once after the mode write on the same socket.
 Only validated stream observations update the displayed mode; the read is
 not treated as an acknowledgment, and neither command is retried.
+
+In the signed retest build from `aebc1a2`, the owner confirmed that
+selecting Transparency while ANC was active switched the earbuds and
+updated the displayed mode in the same connection. This verifies the
+visible behavior for that transition, not which frame caused the update
+or whether the other transitions work. Settings preservation was checked
+in the first trial, not rechecked in this retest.
+
+The owner subsequently reported that further transitions using Liberty 5
+Control buttons changed the earbuds, but the display remained stale until
+reconnect. The owner confirmed reconnecting before each subsequent button
+press, so the one-attempt-per-connection limit does not explain this behavior.
+The first same-session update does not establish reliable live updates.
+
+The owner also confirmed that switching with the earbuds' own controls
+updates the app display correctly. This shows live reception and rendering
+work for those changes; it does not identify which frames arrive after an
+app-commanded change. Investigate the post-write readback path separately.
+
+The next test build delays the existing one-shot readback by 400 ms after
+the write completes, then rechecks the session before sending. This tests
+whether the previous immediate readback was too early; the delay is not
+a protocol guarantee. There is still no retry or optimistic mode update.
