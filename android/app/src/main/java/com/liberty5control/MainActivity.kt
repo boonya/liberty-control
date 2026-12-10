@@ -7,6 +7,11 @@ import com.facebook.react.defaults.DefaultReactActivityDelegate
 
 class MainActivity : ReactActivity() {
 
+  override fun onResume() {
+    super.onResume()
+    (application as MainApplication).liberty5.owner.systemChanged()
+  }
+
   /**
    * Returns the name of the main component registered from JavaScript. This is used to schedule
    * rendering of the component.

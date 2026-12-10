@@ -162,6 +162,25 @@ test('permission starts unrequested, can be denied and retried, and never auto-c
   expect(fake.port.bridge.connect).not.toHaveBeenCalled();
 }, 15_000);
 
+test('a current remembered selection offers Connect but never connects on its own', async () => {
+  const fake = fakePort();
+  const getRememberedSelection = jest.fn(async () => ({
+    ownerEpoch: initial.ownerEpoch,
+    generation: initial.generation,
+    candidateId: candidate.id,
+  }));
+  render(<App port={{ ...fake.port, getRememberedSelection }} />);
+  await act(async () => openPicker());
+  expect(button('Підключити')).toBeEnabled();
+  expect(fake.port.bridge.connect).not.toHaveBeenCalled();
+
+  // A stale supplement from the prior epoch cannot preselect the new list.
+  await act(async () => fake.emit({ ...initial, ownerEpoch: 'owner-b' }));
+  expect(button(candidate.label)).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Підключити' })).toBeNull();
+  expect(fake.port.bridge.connect).not.toHaveBeenCalled();
+});
+
 test('blocked permission opens app settings and reloads on foreground', async () => {
   const foreground = simulateForeground();
   const fake = fakePort({ ...initial, bluetooth: { ...initial.bluetooth, permission: 'blocked' } });

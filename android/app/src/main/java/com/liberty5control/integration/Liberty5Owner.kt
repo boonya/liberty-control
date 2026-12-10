@@ -1,0 +1,435 @@
+package com.liberty5control.integration
+
+import com.liberty5control.bluetooth.AdapterAccess
+import com.liberty5control.bluetooth.BluetoothAccess
+import com.liberty5control.bluetooth.BondedCandidate
+import com.liberty5control.bluetooth.BondedDevices
+import com.liberty5control.bluetooth.CandidateId
+import com.liberty5control.protocol.A3957Status
+import com.liberty5control.protocol.A3957StatusReader
+import com.liberty5control.protocol.ProtocolFailure
+import com.liberty5control.protocol.VerifiedA3957Profile
+import com.liberty5control.transport.RfcommChannel
+import com.liberty5control.transport.RfcommTransport
+import com.liberty5control.transport.TransportError
+import com.liberty5control.transport.TransportFailure
+import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+
+internal interface SelectionStore {
+    fun load(): String?
+    fun save(nativeKey: String)
+}
+
+internal data class Deadlines(val openMs: Long = 10_000, val validationMs: Long = 5_000, val refreshMs: Long = 5_000)
+
+/** Process owner. Only reducer tasks touch snapshots, listeners, and operation identity. */
+internal class Liberty5Owner(
+    private val devices: BondedDevices,
+    private val selection: SelectionStore,
+    private val verifiedProfile: VerifiedA3957Profile?,
+    private val deadlines: Deadlines = Deadlines(),
+    private val utcMillis: () -> Long = System::currentTimeMillis,
+) {
+    private val reducer = ScheduledThreadPoolExecutor(1) { daemon(it, "Liberty5 owner") }
+        .apply { removeOnCancelPolicy = true }
+    private val access = Executors.newSingleThreadExecutor { daemon(it, "Liberty5 access") }
+    private val io = Executors.newCachedThreadPool { daemon(it, "Liberty5 RFCOMM") }
+    private val close = Executors.newSingleThreadExecutor { daemon(it, "Liberty5 close") }
+    private val transport = RfcommTransport(devices, verifiedProfile?.serviceUuid)
+    private var state = Snapshot(UUID.randomUUID().toString())
+    private var accessVersion = 0L
+    private var denialHint = Permission.UNKNOWN
+    private var remembered: CandidateId? = null
+    private var session: Session? = null
+    private var pending: Work? = null
+    private var closing = 0
+    private val observers = mutableSetOf<(Snapshot) -> Unit>()
+
+    private class Session(
+        val generation: Long,
+        val id: CandidateId,
+        val nativeKey: String,
+        val channel: RfcommChannel,
+        val reader: A3957StatusReader,
+    )
+    private class Work(
+        val epoch: String, val generation: Long, val operation: Operation,
+        val reply: (ResultDto<Snapshot>) -> Unit,
+    ) {
+        var timer: ScheduledFuture<*>? = null
+        var deadlineNanos: Long = 0
+    }
+
+    private data class Probe(
+        val bluetooth: BluetoothAccess,
+        val candidates: List<BondedCandidate> = emptyList(),
+        val preferred: CandidateId? = null,
+        val failure: String? = null,
+    )
+
+    fun observe(listener: (Snapshot) -> Unit): () -> Unit {
+        reducer.execute {
+            observers.add(listener)
+            deliver(listener, state)
+        }
+        return { reducer.execute { observers.remove(listener) } }
+    }
+
+    fun snapshot(reply: (Snapshot) -> Unit) = reducer.execute {
+        monitor { reply(state) }
+    }
+
+    /** Permission hints are accepted only from a completed explicit platform request. */
+    fun permissionRequested(hint: Permission, done: () -> Unit) = reducer.execute {
+        denialHint = if (hint == Permission.DENIED || hint == Permission.BLOCKED) hint else Permission.UNKNOWN
+        accessVersion++
+        monitor(done = done)
+    }
+
+    fun systemChanged(
+        adapterTurningOff: Boolean = false, lostKey: String? = null, unbondedKey: String? = null,
+    ) = reducer.execute {
+        accessVersion++
+        if (unbondedKey != null) access.execute { devices.forget(unbondedKey) }
+        if (adapterTurningOff && state.bluetooth.adapter == AdapterAccess.ON) {
+            invalidate(BridgeError("adapterOff", Operation.MONITOR),
+                state.bluetooth.copy(adapter = AdapterAccess.OFF))
+        } else if (unbondedKey != null && unbondedKey == session?.nativeKey) {
+            invalidate(BridgeError("candidateNotFound", Operation.MONITOR))
+        } else if (lostKey != null && lostKey == session?.nativeKey) {
+            invalidate(BridgeError("transportLost", Operation.MONITOR))
+        }
+        monitor(announce = true)
+    }
+
+    fun list(reply: (ResultDto<BondedList>) -> Unit) = reducer.execute {
+        val epoch = state.ownerEpoch
+        val generation = state.generation
+        val version = accessVersion
+        probeAsync { probe ->
+            if (version != accessVersion || generation != state.generation) {
+                reply(failed("cancelled", Operation.LIST))
+            } else {
+                applyProbe(probe, false)
+                val code = accessError() ?: probe.failure
+                if (code != null) reply(failed(code, Operation.LIST))
+                else if (generation != state.generation) reply(failed("cancelled", Operation.LIST))
+                else reply(ResultDto.Ok(BondedList(epoch, generation, probe.candidates)))
+            }
+        }
+    }
+
+    fun rememberedSelection(reply: (RememberedSelection) -> Unit) = reducer.execute {
+        reply(RememberedSelection(state.ownerEpoch, state.generation, remembered))
+    }
+
+    fun connect(id: CandidateId, reply: (ResultDto<Snapshot>) -> Unit) = reducer.execute {
+        val op = Operation.CONNECT
+        accessError()?.let { reply(failed(it, op)); return@execute }
+        if (state.channel.candidateId == id) {
+            if (state.channel.phase == Phase.READY) {
+                val generation = state.generation
+                monitor {
+                    if (state.generation == generation && state.channel.phase == Phase.READY &&
+                        state.channel.candidateId == id
+                    ) reply(ResultDto.Ok(state))
+                    else reply(failed(accessError() ?: "cancelled", op))
+                }
+                return@execute
+            }
+            if (pending?.operation == op) {
+                reply(failed("busy", op))
+                return@execute
+            }
+        }
+        if (closing > 0) {
+            reply(failed("busy", op))
+            return@execute
+        }
+
+        val previous = session
+        session = null
+        cancelPending()
+        publish(cleared(ChannelDto(Phase.CONNECTING, id), bump = true))
+        val work = begin(op, reply, deadlines.openMs)
+        fun resolveCandidate() {
+            if (!current(work)) return
+            worker(access, { devices.resolve(id).nativeKey }) { result ->
+                if (!currentBeforeDeadline(work)) return@worker
+                result.fold({ key -> open(work, id, key) }, { reject(work, failureCode(it)) })
+            }
+        }
+        if (previous != null) {
+            retire(previous) { error ->
+                if (error == null) resolveCandidate()
+                else if (currentBeforeDeadline(work)) reject(work, error)
+            }
+        } else resolveCandidate()
+    }
+
+    fun disconnect(reply: (ResultDto<Snapshot>) -> Unit) = reducer.execute {
+        if (state.channel.phase == Phase.IDLE || state.channel.phase == Phase.DISCONNECTING) {
+            reply(ResultDto.Ok(state))
+            return@execute
+        }
+        val previous = session
+        session = null
+        cancelPending()
+        if (previous == null) {
+            publish(cleared(ChannelDto(), bump = true))
+            reply(ResultDto.Ok(state))
+        } else {
+            publish(cleared(ChannelDto(Phase.DISCONNECTING), bump = true))
+            val work = begin(Operation.DISCONNECT, reply, deadlines.openMs)
+            retire(previous) { error ->
+                if (currentBeforeDeadline(work)) {
+                    if (error != null) reject(work, error)
+                    else {
+                        publish(cleared(ChannelDto()))
+                        finish(work, ResultDto.Ok(state))
+                    }
+                }
+            }
+        }
+    }
+
+    fun refresh(reply: (ResultDto<Snapshot>) -> Unit) = reducer.execute {
+        val op = Operation.REFRESH
+        val active = session
+        if (active == null || state.channel.phase != Phase.READY) reply(failed("notReady", op))
+        else if (pending != null) reply(failed("busy", op))
+        else read(begin(op, reply, deadlines.refreshMs), active)
+    }
+
+    private fun open(work: Work, id: CandidateId, key: String) {
+        try {
+            // Production supplies null. Reserve rejects before creating any socket.
+            val channel = transport.reserve(id)
+            val active = Session(state.generation, id, key, channel, A3957StatusReader(channel, verifiedProfile))
+            session = active
+            worker(io, { channel.open() }) { result ->
+                if (!currentBeforeDeadline(work, active)) return@worker
+                result.fold({
+                    publish(state.copy(channel = ChannelDto(Phase.VALIDATING, id)))
+                    arm(work, deadlines.validationMs)
+                    read(work, active)
+                }, { reject(work, failureCode(it)) })
+            }
+        } catch (e: Exception) {
+            reject(work, failureCode(e))
+        }
+    }
+
+    private fun read(work: Work, active: Session) {
+        worker(io, {
+            devices.resolve(active.id)
+            val observations = active.reader.readStatus()
+            devices.resolve(active.id)
+            observations
+        }) { result ->
+            if (!currentBeforeDeadline(work, active)) return@worker
+            result.fold({ observations ->
+                // Recheck the latest system context before accepting even structurally valid data.
+                monitor {
+                    if (currentBeforeDeadline(work, active)) {
+                        publish(observed(active.id, observations))
+                        if (work.operation == Operation.CONNECT) {
+                            remembered = active.id
+                            access.execute { runCatching { selection.save(active.nativeKey) } }
+                        }
+                        finish(work, ResultDto.Ok(state))
+                    }
+                }
+            }, { reject(work, failureCode(it)) })
+        }
+    }
+
+    private fun observed(id: CandidateId, status: A3957Status): Snapshot {
+        val now = utcMillis()
+        return state.copy(
+            channel = ChannelDto(Phase.READY, id),
+            profile = ProfileDto(now),
+            battery = status.battery?.let {
+                Observed(BatteryDto(
+                    it.left?.let { step -> BatteryReadingDto.Steps(step.value, step.max) },
+                    it.right?.let { step -> BatteryReadingDto.Steps(step.value, step.max) },
+                    it.case?.let { step -> BatteryReadingDto.Steps(step.value, step.max) },
+                ), now)
+            },
+            ambient = status.ambient?.let { Observed(Ambient.valueOf(it.name), now) },
+            multipoint = MultipointDto(
+                capability = if (status.multipointEnabled == null) Capability.UNKNOWN else Capability.SUPPORTED,
+                enabled = status.multipointEnabled?.let { Observed(it, now) },
+            ),
+        )
+    }
+
+    private fun monitor(announce: Boolean = false, done: () -> Unit = {}) {
+        val version = accessVersion
+        probeAsync { probe ->
+            if (version == accessVersion) {
+                applyProbe(probe, announce)
+                done()
+            } else if (!announce) {
+                monitor(done = done)
+            }
+        }
+    }
+
+    private fun probeAsync(done: (Probe) -> Unit) = worker(access, {
+        val snapshot = devices.readAccess()
+        if (!snapshot.connectGranted || snapshot.adapter != AdapterAccess.ON) Probe(snapshot)
+        else {
+            val (items, preferred) = devices.listWithSelection(runCatching { selection.load() }.getOrNull())
+            Probe(snapshot, items, preferred)
+        }
+    }) { result ->
+        done(result.getOrElse {
+            val code = failureCode(it)
+            val access = when (code) {
+                "permissionDenied" -> BluetoothAccess(false, AdapterAccess.UNKNOWN)
+                "adapterOff" -> BluetoothAccess(true, AdapterAccess.OFF)
+                "adapterUnavailable" -> BluetoothAccess(true, AdapterAccess.UNAVAILABLE)
+                else -> BluetoothAccess(true, AdapterAccess.UNKNOWN)
+            }
+            Probe(access, failure = code)
+        })
+    }
+
+    private fun applyProbe(probe: Probe, announce: Boolean) {
+        val access = probe.bluetooth
+        if (access.connectGranted) denialHint = Permission.UNKNOWN
+        else if (state.bluetooth.permission == Permission.GRANTED && denialHint == Permission.UNKNOWN) {
+            denialHint = Permission.DENIED
+        }
+        val bluetooth = BluetoothDto(
+            if (access.connectGranted) Permission.GRANTED else denialHint, access.adapter,
+        )
+        remembered = probe.preferred
+        val active = state.channel.candidateId
+        val code = accessError(bluetooth) ?: probe.failure ?: when {
+            active != null && probe.candidates.none { it.id == active } -> "candidateNotFound"
+            else -> null
+        }
+        val lostAccess = (state.bluetooth.permission == Permission.GRANTED && !access.connectGranted) ||
+            (state.bluetooth.adapter == AdapterAccess.ON && access.adapter != AdapterAccess.ON)
+        if (code != null && (active != null || lostAccess)) {
+            invalidate(BridgeError(code, Operation.MONITOR), bluetooth)
+        } else if (announce || bluetooth != state.bluetooth) {
+            publish(state.copy(bluetooth = bluetooth))
+        }
+    }
+
+    private fun accessError(bluetooth: BluetoothDto = state.bluetooth): String? = when {
+        bluetooth.permission == Permission.BLOCKED -> "permissionBlocked"
+        bluetooth.permission != Permission.GRANTED -> "permissionDenied"
+        else -> when (bluetooth.adapter) {
+            AdapterAccess.ON -> null
+            AdapterAccess.OFF -> "adapterOff"
+            AdapterAccess.UNAVAILABLE -> "adapterUnavailable"
+            AdapterAccess.UNKNOWN -> "internal"
+        }
+    }
+
+    private fun begin(op: Operation, reply: (ResultDto<Snapshot>) -> Unit, ms: Long): Work =
+        Work(state.ownerEpoch, state.generation, op, reply).also { pending = it; arm(it, ms) }
+
+    private fun arm(work: Work, ms: Long) {
+        work.timer?.cancel(false)
+        work.deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(ms)
+        work.timer = reducer.schedule({ if (current(work)) reject(work, "timeout") }, ms, TimeUnit.MILLISECONDS)
+    }
+
+    private fun current(work: Work): Boolean =
+        pending === work && state.ownerEpoch == work.epoch && state.generation == work.generation
+
+    private fun currentBeforeDeadline(work: Work, active: Session? = null): Boolean {
+        if (!current(work) || (active != null && (session !== active || active.generation != work.generation))) {
+            return false // Retirement already resolved this worker and closed its own channel.
+        }
+        if (System.nanoTime() - work.deadlineNanos >= 0) {
+            reject(work, "timeout")
+            return false
+        }
+        return true
+    }
+
+    private fun reject(work: Work, code: String) {
+        val previous = session
+        session = null
+        previous?.let { retire(it) }
+        val effective = if (code == "permissionDenied" && denialHint == Permission.BLOCKED) "permissionBlocked" else code
+        val bluetooth = when (effective) {
+            "permissionDenied", "permissionBlocked" ->
+                BluetoothDto(if (effective == "permissionBlocked") Permission.BLOCKED else Permission.DENIED)
+            "adapterOff" -> state.bluetooth.copy(adapter = AdapterAccess.OFF)
+            "adapterUnavailable" -> state.bluetooth.copy(adapter = AdapterAccess.UNAVAILABLE)
+            else -> state.bluetooth
+        }
+        val error = BridgeError(effective, work.operation)
+        val gatedBeforeSocket = code == "profileUnverified" && verifiedProfile == null
+        publish(cleared(ChannelDto(error = error), bump = !gatedBeforeSocket)
+            .copy(bluetooth = bluetooth))
+        finish(work, ResultDto.Failed(error))
+    }
+
+    private fun invalidate(error: BridgeError, bluetooth: BluetoothDto = state.bluetooth) {
+        val previous = session
+        session = null
+        previous?.let { retire(it) }
+        publish(cleared(ChannelDto(error = error), bump = true).copy(bluetooth = bluetooth))
+        cancelPending()
+    }
+
+    private fun retire(active: Session, done: (String?) -> Unit = {}) {
+        closing++
+        worker(close, { active.channel.close() }) { result ->
+            closing--
+            done(result.exceptionOrNull()?.let(::failureCode))
+        }
+    }
+
+    private fun cancelPending() {
+        pending?.let { finish(it, failed("cancelled", it.operation)) }
+    }
+
+    private fun finish(work: Work, result: ResultDto<Snapshot>) {
+        work.timer?.cancel(false)
+        pending = null
+        deliver(work.reply, result)
+    }
+
+    private fun cleared(channel: ChannelDto, bump: Boolean = false): Snapshot = state.copy(
+        generation = state.generation + if (bump) 1 else 0,
+        channel = channel, profile = null, battery = null, ambient = null, multipoint = MultipointDto(),
+    )
+
+    private fun publish(next: Snapshot) {
+        state = next.copy(revision = state.revision + 1)
+        observers.forEach { deliver(it, state) }
+    }
+
+    private fun <T> worker(executor: java.util.concurrent.Executor, task: () -> T, done: (Result<T>) -> Unit) {
+        executor.execute {
+            val result = runCatching(task)
+            reducer.execute { done(result) }
+        }
+    }
+
+    private companion object {
+        fun daemon(task: Runnable, name: String) = Thread(task, name).apply { isDaemon = true }
+        fun failureCode(e: Throwable): String = when (e) {
+            is TransportFailure -> e.code.wireCode
+            is ProtocolFailure -> e.code.wireCode
+            is SecurityException -> "permissionDenied"
+            else -> TransportError.INTERNAL.wireCode
+        }
+        fun failed(code: String, operation: Operation) = ResultDto.Failed(BridgeError(code, operation))
+        // A dead JS listener or Promise must not interrupt the reducer.
+        fun <T> deliver(callback: (T) -> Unit, value: T) { runCatching { callback(value) } }
+    }
+}

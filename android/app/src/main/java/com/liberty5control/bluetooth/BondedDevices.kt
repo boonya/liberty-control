@@ -54,7 +54,11 @@ internal class BondedDevices(private val bluetooth: ClassicBluetooth) {
         }
     }
 
-    fun list(): List<BondedCandidate> = withBondedSnapshot { devices ->
+    fun list(): List<BondedCandidate> = listWithSelection(null).first
+
+    /** List and remap against the same system bond view. */
+    fun listWithSelection(nativeKey: String?): Pair<List<BondedCandidate>, CandidateId?> =
+        withBondedSnapshot { devices ->
         devices.map { device ->
             // Some Android devices report their MAC address instead of a friendly name.
             val safeLabel = device.label?.trim()?.takeUnless {
@@ -62,7 +66,7 @@ internal class BondedDevices(private val bluetooth: ClassicBluetooth) {
                     it.contains(device.nativeKey, ignoreCase = true)
             } ?: "Bluetooth device"
             BondedCandidate(idsByKey.getValue(device.nativeKey), safeLabel)
-        }
+        } to idsByKey[nativeKey]
     }
 
     /** Recheck a mapped candidate against the live system bond, including on foreground. */
@@ -72,7 +76,13 @@ internal class BondedDevices(private val bluetooth: ClassicBluetooth) {
             ?: throw TransportFailure(TransportError.CANDIDATE_NOT_FOUND)
     }
 
-    /** For INT-01's future native selection store. This performs no storage or connection. */
+    /** Invalidate an old token even if the device has already been bonded again. */
+    fun forget(nativeKey: String) {
+        bluetooth.checkWorkerThread()
+        synchronized(mapLock) { idsByKey.remove(nativeKey)?.let { keysById.remove(it) } }
+    }
+
+    /** This performs no storage or connection. */
     fun remapNativeKey(nativeKey: String): CandidateId? =
         withBondedSnapshot { idsByKey[nativeKey] }
 

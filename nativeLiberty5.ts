@@ -1,0 +1,84 @@
+import {
+  Linking,
+  NativeEventEmitter,
+  NativeModules,
+  PermissionsAndroid,
+  Platform,
+} from 'react-native';
+import type {
+  Liberty5Bridge,
+  Liberty5UiPort,
+  RememberedSelection,
+  Snapshot,
+} from './liberty5Bridge';
+
+type NativeLiberty5 = Omit<Liberty5Bridge, 'observeSnapshot'> & {
+  addListener(name: string): void;
+  removeListeners(count: number): void;
+  getRememberedSelection(): Promise<RememberedSelection>;
+  permissionRequestCompleted(result: string): Promise<void>;
+  openBluetoothSettings(): Promise<void>;
+};
+
+function createPort(native: NativeLiberty5): Liberty5UiPort {
+  const events = new NativeEventEmitter(native);
+  return {
+    bridge: {
+      getSnapshot: () => native.getSnapshot(),
+      listBondedCandidates: () => native.listBondedCandidates(),
+      connect: id => native.connect(id),
+      disconnectControl: () => native.disconnectControl(),
+      refresh: () => native.refresh(),
+      observeSnapshot(listener) {
+        let active = true;
+        let latest: Snapshot | undefined;
+        const retired = new Set<string>();
+        const accept = (snapshot: Snapshot, event: boolean) => {
+          if (!active || retired.has(snapshot.ownerEpoch)) {
+            return;
+          }
+          if (latest?.ownerEpoch === snapshot.ownerEpoch) {
+            if (snapshot.revision <= latest.revision) {
+              return;
+            }
+          } else if (latest) {
+            if (!event) {
+              return;
+            }
+            retired.add(latest.ownerEpoch);
+          }
+          latest = snapshot;
+          listener(snapshot);
+        };
+        const subscription = events.addListener(
+          'liberty5Snapshot',
+          (snapshot: Snapshot) => accept(snapshot, true),
+        );
+        // Subscribe first so a racing event always wins over a stale initial read.
+        native.getSnapshot().then(snapshot => accept(snapshot, false), () => {});
+        return () => {
+          if (active) {
+            active = false;
+            subscription.remove();
+          }
+        };
+      },
+    },
+    getRememberedSelection: () => native.getRememberedSelection(),
+    async requestBluetoothPermission() {
+      if (Number(Platform.Version) < 31) {
+        return;
+      }
+      const result = await PermissionsAndroid.request(
+        PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT,
+      );
+      await native.permissionRequestCompleted(result);
+    },
+    openAppSettings: () => Linking.openSettings(),
+    openBluetoothSettings: () => native.openBluetoothSettings(),
+  };
+}
+
+const native: NativeLiberty5 | undefined = NativeModules.Liberty5Control;
+export const nativeLiberty5Port =
+  Platform.OS === 'android' && native ? createPort(native) : undefined;

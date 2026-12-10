@@ -16,6 +16,7 @@ import type {
   Liberty5UiPort,
   Snapshot,
 } from './liberty5Bridge';
+import { nativeLiberty5Port } from './nativeLiberty5';
 import { isReady, useLiberty5 } from './useLiberty5';
 
 type Screen = 'home' | 'picker';
@@ -265,7 +266,7 @@ function Screens({ port }: { port?: Liberty5UiPort }) {
   const selected =
     selection?.port === port && selection?.epoch === snapshot?.ownerEpoch
       ? selection?.candidate ?? null
-      : null;
+      : list.kind === 'loaded' ? list.preferred : null;
 
   useEffect(() => {
     if (screen !== 'picker') {
@@ -371,7 +372,7 @@ function Screens({ port }: { port?: Liberty5UiPort }) {
   );
 }
 
-export default function App({ port }: { port?: Liberty5UiPort }) {
+export default function App({ port = nativeLiberty5Port }: { port?: Liberty5UiPort }) {
   return (
     <SafeAreaProvider>
       <StatusBar barStyle="dark-content" />

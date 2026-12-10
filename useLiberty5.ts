@@ -6,13 +6,14 @@ import type {
   CandidateId,
   Liberty5UiPort,
   Result,
+  RememberedSelection,
   Snapshot,
 } from './liberty5Bridge';
 
 type Command = 'connect' | 'disconnect' | 'refresh';
 type List =
   | { kind: 'idle' | 'loading' }
-  | { kind: 'loaded'; candidates: Candidate[] }
+  | { kind: 'loaded'; candidates: Candidate[]; preferred: Candidate | null }
   | { kind: 'error'; error: BridgeError };
 type State = {
   snapshot: Snapshot | null;
@@ -104,7 +105,8 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
       commandError: null,
       ...(commandSuperseded ? { pending: null } : {}),
     });
-    if (contextChanged) {
+    // System bond changes can publish a revision without changing the generation.
+    if (contextChanged || (source === 'event' && current?.channel.phase === next.channel.phase)) {
       loadList();
     }
   }
@@ -119,8 +121,12 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
     update({ list: { kind: 'loading' } });
 
     let result: Awaited<ReturnType<typeof bridge.listBondedCandidates>>;
+    let remembered: RememberedSelection | undefined;
     try {
       result = await bridge.listBondedCandidates();
+      if (result.ok) {
+        remembered = await port.getRememberedSelection?.().catch(() => undefined);
+      }
     } catch {
       result = { ok: false, error: { code: 'internal', operation: 'list' } };
     }
@@ -140,7 +146,13 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
       result.value.ownerEpoch === context.ownerEpoch &&
       result.value.generation === context.generation
     ) {
-      update({ list: { kind: 'loaded', candidates: result.value.candidates } });
+      const { candidates } = result.value;
+      const preferred =
+        remembered?.ownerEpoch === context.ownerEpoch &&
+        remembered.generation === context.generation
+          ? candidates.find(item => item.id === remembered.candidateId) ?? null
+          : null;
+      update({ list: { kind: 'loaded', candidates, preferred } });
     } else {
       update({
         list: { kind: 'error', error: { code: 'cancelled', operation: 'list' } },

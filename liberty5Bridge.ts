@@ -78,10 +78,18 @@ export type Liberty5Bridge = {
   refresh(): Promise<Result<Snapshot>>;
 };
 
-// INT-01 supplies this port. Permission requests are explicit user actions;
+// UI-only companion to the bridge contract, scoped to the current bonded list.
+export type RememberedSelection = {
+  ownerEpoch: string;
+  generation: number;
+  candidateId: CandidateId | null;
+};
+
+// Permission requests are explicit user actions;
 // after request completion, the bridge must expose the updated access state.
 export type Liberty5UiPort = {
   bridge: Liberty5Bridge;
+  getRememberedSelection?(): Promise<RememberedSelection>;
   requestBluetoothPermission(): Promise<void>;
   openAppSettings(): Promise<void>;
   openBluetoothSettings(): Promise<void>;
