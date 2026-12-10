@@ -1,12 +1,10 @@
 # MODE-01 · Read-only ambient-mode comparison and offline planning
 
-**Decision: Bluetooth writes remain deferred.** The pinned reference describes how to construct
-an A3957 mode-change packet, but does not establish that it preserves
-all other sound-mode settings on firmware 3.90. The in-app diagnostic reuses the Kotlin
-comparator on the existing experimental read-only stream. A separate offline planner
-is not wired into the app. The offline wire-format encoder has no live callers; there is no new transport path or mutation. The
-[G1 smoke test](liberty5-g1-evidence.md) does not supply a verified,
-fresh settings snapshot or any write evidence.
+**Decision: opt-in hardware trial only.** The pinned reference describes the
+A3957 mode-change packet, but preservation on firmware 3.90 is unverified.
+Normal Connect and Refresh are unchanged. The experimental session can send
+one explicitly confirmed command from a recent validated sample. A socket
+write is not treated as an acknowledgment.
 
 ## What the pin establishes
 
@@ -151,32 +149,22 @@ ambient value and unsupported mode bytes remain inconclusive for comparison.
 One-shot probes and production status handling are unchanged. No extra
 request, notification acknowledgment or mode-setting command is sent.
 
-## Remaining hardware gate
+## Hardware trial: one command, no Bluetooth capture
 
-The prior HCI capture was unavailable. The following is a separate, owner-approved
-validation task, not part of offline planner acceptance. Keep Liberty 5 Control
-read-only throughout this task.
+1. In Soundcore, note the active mode and current ANC, transparency and
+   wind-suppression settings. Close Soundcore. Use your bonded Liberty 5.
+2. Install the signed Actions APK and start the experimental read-only
+   connection. Wait for state, then choose one inactive target within 30 seconds:
+   ANC, Transparency, or Normal. Review the warning and confirm once.
+3. Record the status and observed mode. If sent or unknown, do not retry.
+   Disconnect and reopen Soundcore to independently check actual mode and
+   settings, including dormant settings when returning to their modes.
+4. Report the starting/target/observed modes, status, and whether any settings
+   changed. No raw Bluetooth data is needed.
 
-1. Scope the session to owner-controlled A3957 earbuds on firmware 3.90 and the
-   official Soundcore app. Follow the G1 privacy and service-mapping procedures;
-   keep captures local and report only sanitized results. Capture the official
-   app's mode changes together with correlated inbound observations. Log each
-   ordered transition, starting with a known settings baseline; exercise all six
-   directions with representative nondefault ANC, transparency and wind
-   suppression settings. Verify dormant settings again after returning to their
-   modes, not just the visible selector or an ACK.
-2. Compare the official outbound bytes and the fresh inbound blocks to identify
-   what the official app echoes, omits or normalizes. In particular, resolve the
-   semantics of sensitivity and the treatment of wind detection and reserved bits.
-   Distinguish replies, updates, duplicates and late frames, and establish an
-   independent post-change readback. Treat timeout or disconnect as an unknown
-   outcome, not grounds for retry; do not send negative test packets to hardware.
-3. Review the evidence before proposing a narrowly scoped app-originated write
-   trial. Any such trial needs separate approval and a verified same-device,
-   same-session baseline, a single explicitly authorized transition, no retries,
-   and independent readback of selector and settings. Stop on any ambiguity or
-   difference. Do not enable UI writes or send offline candidates as part of this
-   validation task.
+An unsupported block (including active wind detection or nonzero opaque
+sensitivity) is rejected without sending. The trial does not establish general
+firmware preservation, correlated refresh, or safe retry.
 
 ## Hardware observation
 

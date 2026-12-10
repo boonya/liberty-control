@@ -32,6 +32,7 @@ internal object Int01Tests {
         experimentalStateReadTimeout()
         liveReadOnlyObservesAndClears()
         liveModeComparisonIsOptInAndSessionBound()
+        ambientTrialSendsOnlyOnce()
         liveModeUpdatesRequireIdentityAndPreserveUnrelatedObservations()
         malformedLiveModeUpdatesRetireStream()
         liveReadOnlyInitialObservationIsBounded()
@@ -207,6 +208,28 @@ internal object Int01Tests {
         check(retired.generation > first.generation && retired.channel.phase == Phase.IDLE)
         check(retired.battery == null && retired.ambient == null && retired.multipoint == MultipointDto())
         detach()
+    }
+
+    private fun ambientTrialSendsOnlyOnce() {
+        val bt = Peer().apply { expectedUuid = diagnosticUuid }
+        val owner = Liberty5Owner(BondedDevices(bt), MemoryStore(), null)
+        val connected = start<ResultDto<Snapshot>> { owner.connectReadOnly(candidate(owner), it) }
+        val socket = bt.nextSocket()
+        socket.nextWrite()
+        socket.reads.add(response(ambient = 0, strengths = 0x20, wind = 0))
+        val first = ok(connected.await())
+        fun trial(target: Ambient, generation: Long = first.generation) = waitFor<String> {
+            owner.tryAmbient(target, first.ownerEpoch, generation.toDouble(), it)
+        }
+        check(trial(Ambient.NORMAL, first.generation + 1) == "blocked")
+        check(trial(Ambient.ANC) == "unchanged")
+        check(socket.writes.isEmpty())
+        check(trial(Ambient.TRANSPARENCY) == "sent")
+        check(socket.writes.poll(5, TimeUnit.SECONDS) == 17)
+        check(snapshot(owner).ambient?.value == Ambient.ANC)
+        check(trial(Ambient.NORMAL) == "used" && socket.writes.isEmpty())
+        ok(waitFor(owner::disconnect))
+        check(trial(Ambient.NORMAL) == "blocked")
     }
 
     private fun liveModeComparisonIsOptInAndSessionBound() {

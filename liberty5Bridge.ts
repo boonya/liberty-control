@@ -101,6 +101,9 @@ export type Liberty5Bridge = {
   connectReadOnly?(id: CandidateId): Promise<Result<Snapshot>>;
   disconnectControl(): Promise<Result<Snapshot>>;
   refresh(): Promise<Result<Snapshot>>;
+  tryAmbient?(target: AmbientMode, epoch: string, generation: number): Promise<
+    'blocked' | 'stale' | 'used' | 'unchanged' | 'unsupported' | 'sent' | 'unknown'
+  >;
   modeDiagnostic?(action: ModeAction, epoch: string, generation: number): Promise<boolean>;
 };
 

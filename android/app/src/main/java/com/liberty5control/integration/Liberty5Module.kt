@@ -113,6 +113,12 @@ internal class Liberty5Module(
     @ReactMethod fun refresh(promise: Promise) =
         owner.refresh { promise.resolve(it.toWire(Snapshot::toWire)) }
 
+    @ReactMethod fun tryAmbient(target: String, epoch: String, generation: Double, promise: Promise) {
+        val mode = Ambient.entries.firstOrNull { it.wire == target }
+        if (mode == null) { promise.resolve("blocked"); return }
+        owner.tryAmbient(mode, epoch, generation) { promise.resolve(it) }
+    }
+
     @ReactMethod fun modeDiagnostic(action: String, epoch: String, generation: Double, promise: Promise) {
         val command = when (action) {
             "capture" -> ModeAction.CAPTURE

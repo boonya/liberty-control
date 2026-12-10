@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Alert,
   AppState,
   BackHandler,
   Pressable,
@@ -491,6 +492,57 @@ const modeSettingNames: Record<ModeSetting, string> = {
   transportation_profile: 'транспортний профіль',
 };
 
+function ExperimentalAmbient({snapshot, run, disabled}: {
+  snapshot: Snapshot;
+  run: NonNullable<Liberty5UiPort['bridge']['tryAmbient']>;
+  disabled: boolean;
+}) {
+  const busy = useRef(false);
+  const [locked, setLocked] = useState(false);
+  const [result, setResult] = useState('');
+  const targets: [AmbientMode, string][] = [
+    ['anc', 'Шумозаглушення'], ['transparency', 'Прозорість'], ['normal', 'Звичайний'],
+  ];
+
+  function confirm(target: AmbientMode, label: string) {
+    if (busy.current || locked || disabled) return;
+    busy.current = true;
+    Alert.alert('Експериментальне перемикання',
+      `Увімкнути «${label}»? Команда може змінити підналаштування. Лише одна спроба, без повторів.`, [
+        {text: 'Скасувати', style: 'cancel', onPress: () => { busy.current = false; }},
+        {text: 'Перемкнути', onPress: async () => {
+          setLocked(true);
+          try {
+            const outcome = await run(target, snapshot.ownerEpoch, snapshot.generation);
+            setResult({
+              blocked: 'Команду заблоковано: стан змінився або з’єднання не готове.',
+              stale: 'Команду не надіслано: стан застарів. Підключіться заново.',
+              used: 'Спробу на цьому з’єднанні вже використано.',
+              unchanged: 'Цей режим уже активний. Команду не надіслано.',
+              unsupported: 'Команду не надіслано: блок налаштувань не підтримується.',
+              sent: 'Команду надіслано. Застосування й збереження налаштувань не підтверджено.',
+              unknown: 'Результат невідомий. Не повторюйте команду — звірте стан у Soundcore.',
+            }[outcome]);
+            if (outcome === 'unchanged') setLocked(false);
+          } catch {
+            setResult('Результат невідомий. Не повторюйте команду — звірте стан у Soundcore.');
+          } finally {
+            busy.current = false;
+          }
+        }},
+      ], {cancelable: false});
+  }
+
+  return <>
+    <Text style={styles.text}>Експериментальне перемикання · одна спроба на з’єднання</Text>
+    {targets.map(([target, label]) => (
+      <Action key={target} label={label} onPress={() => confirm(target, label)}
+        disabled={disabled || locked || snapshot.ambient?.value === target} />
+    ))}
+    {!!result && <Text style={styles.text} accessibilityLiveRegion="polite">{result}</Text>}
+  </>;
+}
+
 function ModeComparison({
   snapshot,
   run,
@@ -654,6 +706,14 @@ function Screens({ port }: { port?: Liberty5UiPort }) {
           <>
             <Text style={styles.text}>Стан спостережено · лише читання (експериментально)</Text>
             <Observations snapshot={snapshot} />
+            {port?.bridge.tryAmbient && (
+              <ExperimentalAmbient
+                key={`trial:${snapshot.ownerEpoch}:${snapshot.generation}`}
+                snapshot={snapshot}
+                run={port.bridge.tryAmbient}
+                disabled={pending !== null}
+              />
+            )}
             {port?.bridge.modeDiagnostic && (
               <ModeComparison
                 key={`${snapshot.ownerEpoch}:${snapshot.generation}`}

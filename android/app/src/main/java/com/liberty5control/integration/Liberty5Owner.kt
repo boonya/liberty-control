@@ -7,6 +7,10 @@ import com.liberty5control.bluetooth.BondedDevice
 import com.liberty5control.bluetooth.BondedDevices
 import com.liberty5control.bluetooth.CandidateId
 import com.liberty5control.protocol.A3957Status
+import com.liberty5control.protocol.A3957Ambient
+import com.liberty5control.protocol.A3957ModeTransitionPlan
+import com.liberty5control.protocol.planOfflineA3957ModeTransition
+import com.liberty5control.protocol.encodeOfflineA3957ModeFrame
 import com.liberty5control.protocol.compareA3957Modes
 import com.liberty5control.protocol.A3957StatusReader
 import com.liberty5control.protocol.A3957Observation
@@ -66,6 +70,8 @@ internal class Liberty5Owner(
     ) {
         // Only the latest validated mode block and, after opt-in, one older block.
         var latestMode: ByteArray? = null
+        var latestModeNanos = 0L
+        var trialUsed = false
         var baselineMode: ByteArray? = null
         var modeClient: Any? = null
     }
@@ -389,6 +395,55 @@ internal class Liberty5Owner(
         reply(true)
     }
 
+    /** One explicit send attempt per experimental connection, never a success acknowledgment. */
+    fun tryAmbient(target: Ambient, epoch: String, generation: Double, reply: (String) -> Unit) =
+        reducer.execute {
+            val active = session
+            val sample = active?.latestMode
+            if (active == null || !active.readOnly || sample == null ||
+                epoch != state.ownerEpoch || generation != active.generation.toDouble() ||
+                pending != null || state.channel.phase != Phase.READ_ONLY_OBSERVED || accessError() != null
+            ) { reply("blocked"); return@execute }
+            if (active.trialUsed) { reply("used"); return@execute }
+            fun fresh() = System.nanoTime() - active.latestModeNanos <= TimeUnit.SECONDS.toNanos(30)
+            if (!fresh()) { reply("stale"); return@execute }
+            val plan = planOfflineA3957ModeTransition(sample, A3957Ambient.valueOf(target.name))
+            if (plan == A3957ModeTransitionPlan.NoOp) { reply("unchanged"); return@execute }
+            if (plan !is A3957ModeTransitionPlan.OfflineCandidate) { reply("unsupported"); return@execute }
+            val packet = encodeOfflineA3957ModeFrame(plan)
+            active.trialUsed = true
+            var finished = false
+            val timer = reducer.schedule({
+                if (!finished) {
+                    finished = true
+                    if (session === active) invalidate(BridgeError("timeout", Operation.MONITOR))
+                    reply("unknown")
+                }
+            }, 3, TimeUnit.SECONDS)
+            worker(io, {
+                devices.resolve(active.id)
+                val permitted = reducer.submit<Boolean> {
+                    !finished && session === active && pending == null &&
+                        active.latestMode === sample && fresh() && accessError() == null
+                }.get()
+                if (permitted) active.channel.write(packet)
+                permitted
+            }) { result ->
+                if (!finished) {
+                    finished = true
+                    timer.cancel(false)
+                    val outcome = if (session !== active) "unknown" else result.fold(
+                        { if (it) "sent" else "blocked" },
+                        {
+                            invalidate(BridgeError(failureCode(it), Operation.MONITOR))
+                            "unknown"
+                        },
+                    )
+                    reply(outcome)
+                }
+            }
+        }
+
     fun clearModeDiagnostic(client: Any) = reducer.execute {
         val active = session
         if (active != null && active.modeClient === client) {
@@ -441,6 +496,7 @@ internal class Liberty5Owner(
                     val first = pending === work
                     if (first && !currentBeforeDeadline(work, active)) return@submit false
                     active.latestMode = observation.modeBlock
+                    active.latestModeNanos = System.nanoTime()
                     publish(when (observation) {
                         is A3957Observation.Full -> observed(active.id, observation.status, readOnly = true)
                         is A3957Observation.Modes -> state.copy(
