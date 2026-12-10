@@ -72,6 +72,9 @@ internal class Liberty5Module(
     @ReactMethod fun connect(id: String, promise: Promise) =
         owner.connect(CandidateId(id)) { promise.resolve(it.toWire(Snapshot::toWire)) }
 
+    @ReactMethod fun connectReadOnly(id: String, promise: Promise) =
+        owner.connectReadOnly(CandidateId(id)) { promise.resolve(it.toWire(Snapshot::toWire)) }
+
     @ReactMethod fun lookupSdpServices(id: String, promise: Promise) =
         sdp.lookup(CandidateId(id)) { result ->
             promise.resolve(result.toWire { evidence ->

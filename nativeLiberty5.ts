@@ -37,6 +37,7 @@ function createPort(native: NativeLiberty5): Liberty5UiPort {
       getSnapshot: () => native.getSnapshot(),
       listBondedCandidates: () => native.listBondedCandidates(),
       connect: id => native.connect(id),
+      connectReadOnly: native.connectReadOnly ? id => native.connectReadOnly!(id) : undefined,
       disconnectControl: () => native.disconnectControl(),
       refresh: () => native.refresh(),
       observeSnapshot(listener) {

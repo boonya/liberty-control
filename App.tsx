@@ -305,7 +305,7 @@ function Picker({
   selected: Candidate | null;
   onSelect: (candidate: Candidate) => void;
 }) {
-  const { state, access, reload, connect } = consumer;
+  const { state, access, reload, connect, connectReadOnly } = consumer;
   const { snapshot, list, accessBusy } = state;
   if (!port) {
     return (
@@ -453,7 +453,14 @@ function Picker({
           disabled={actionsDisabled || snapshot.channel.phase !== 'idle'}
         />
       )}
-      {selection && (
+      {selection && port.bridge.connectReadOnly && (
+        <Action
+          label="Підключити лише для читання (експериментально)"
+          onPress={() => connectReadOnly(selection.id)}
+          disabled={actionsDisabled || snapshot.channel.phase !== 'idle'}
+        />
+      )}
+      {selection && !port.bridge.connectReadOnly && (
         <Action
           label={retry ? 'Спробувати підключитися ще раз' : 'Підключити'}
           onPress={() => connect(selection.id)}
@@ -495,6 +502,9 @@ function Screens({ port }: { port?: Liberty5UiPort }) {
     return () => subscription.remove();
   }, [screen]);
 
+  const readOnly = snapshot?.channel.phase === 'readOnlyObserved' &&
+    snapshot.channel.candidateId !== null && snapshot.channel.error === null &&
+    snapshot.bluetooth.permission === 'granted' && snapshot.bluetooth.adapter === 'on';
   const ready = snapshot !== null && isReady(snapshot);
   const activeId = snapshot?.channel.candidateId;
   const listedDevice =
@@ -506,20 +516,22 @@ function Screens({ port }: { port?: Liberty5UiPort }) {
   const phase = snapshot?.channel.phase;
   const progressLabels = {
     connecting: 'Підключення…',
-    validating: 'Перевірка профілю…',
+    validating: pending === 'connectReadOnly'
+      ? 'Очікуємо першого спостереження стану…' : 'Перевірка профілю…',
     disconnecting: 'Відключення…',
     ready: null,
-    idle: pending === 'connect' ? 'Очікуємо початку підключення…' : null,
+    readOnlyObserved: null,
+    idle: pending === 'connect' || pending === 'connectReadOnly' ? 'Очікуємо початку підключення…' : null,
   };
   const progress = phase ? progressLabels[phase] : null;
   const error = commandError ?? snapshot?.channel.error;
   const canDisconnect =
     snapshot?.bluetooth.permission === 'granted' &&
     snapshot.bluetooth.adapter === 'on' &&
-    (ready ||
+    (ready || readOnly ||
       phase === 'connecting' ||
       phase === 'validating' ||
-      pending === 'connect');
+      pending === 'connect' || pending === 'connectReadOnly');
   const homeTitle = selected || activeId ? 'Керування навушниками' : 'Навушники не вибрано';
 
   return (
@@ -539,6 +551,12 @@ function Screens({ port }: { port?: Liberty5UiPort }) {
             {errorMessage[error.code]}
           </Text>
         )}
+        {readOnly && snapshot && (
+          <>
+            <Text style={styles.text}>Стан спостережено · лише читання (експериментально)</Text>
+            <Observations snapshot={snapshot} />
+          </>
+        )}
         {ready && snapshot && (
           <>
             <Text style={styles.text}>Керування підключено (A3957)</Text>
@@ -552,7 +570,7 @@ function Screens({ port }: { port?: Liberty5UiPort }) {
         )}
         {canDisconnect && (
           <Action
-            label="Відключити керування"
+            label={readOnly || pending === 'connectReadOnly' ? 'Відключити' : 'Відключити керування'}
             onPress={consumer.disconnect}
             disabled={pending === 'disconnect'}
           />

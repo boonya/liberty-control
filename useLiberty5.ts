@@ -10,7 +10,7 @@ import type {
   Snapshot,
 } from './liberty5Bridge';
 
-type Command = 'connect' | 'disconnect' | 'refresh';
+type Command = 'connect' | 'connectReadOnly' | 'disconnect' | 'refresh';
 type List =
   | { kind: 'idle' | 'loading' }
   | { kind: 'loaded'; candidates: Candidate[]; preferred: Candidate | null }
@@ -93,7 +93,7 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
       commandStart !== null &&
       (accessChanged ||
         next.generation > commandStart.generation + 1 ||
-        (state.pending === 'connect' &&
+        ((state.pending === 'connect' || state.pending === 'connectReadOnly') &&
           next.channel.candidateId !== null &&
           next.channel.candidateId !== commandCandidate));
     if (commandSuperseded) {
@@ -106,7 +106,7 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
       ...(commandSuperseded ? { pending: null } : {}),
     });
     // System bond changes can publish a revision without changing the generation.
-    if (contextChanged || (source === 'event' && current?.channel.phase === next.channel.phase)) {
+    if (contextChanged || (source === 'event' && next.channel.phase !== 'readOnlyObserved' && current?.channel.phase === next.channel.phase)) {
       loadList();
     }
   }
@@ -191,11 +191,15 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
     if (!available(start) || rechecking) {
       return;
     }
+    if (operation === 'connectReadOnly' && !bridge.connectReadOnly) {
+      return;
+    }
+    const connecting = operation === 'connect' || operation === 'connectReadOnly';
     if (operation === 'disconnect') {
       if (
         state.pending === 'disconnect' ||
         start.channel.phase === 'disconnecting' ||
-        (start.channel.phase === 'idle' && state.pending !== 'connect')
+        (start.channel.phase === 'idle' && state.pending !== 'connect' && state.pending !== 'connectReadOnly')
       ) {
         return;
       }
@@ -203,11 +207,11 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
       return;
     }
     if (
-      operation === 'connect' &&
+      connecting &&
       (!candidateId ||
         state.list.kind !== 'loaded' ||
         !state.list.candidates.some(item => item.id === candidateId) ||
-        (start.channel.phase !== 'idle' && !isReady(start)))
+        (start.channel.phase !== 'idle' && (operation === 'connectReadOnly' || !isReady(start))))
     ) {
       return;
     }
@@ -223,10 +227,14 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
     try {
       if (operation === 'connect' && candidateId !== null) {
         result = await bridge.connect(candidateId);
+      } else if (operation === 'connectReadOnly' && candidateId !== null && bridge.connectReadOnly) {
+        result = await bridge.connectReadOnly(candidateId);
       } else if (operation === 'refresh') {
         result = await bridge.refresh();
-      } else {
+      } else if (operation === 'disconnect') {
         result = await bridge.disconnectControl();
+      } else {
+        return;
       }
     } catch {
       result = { ok: false, error: { code: 'internal', operation } };
@@ -245,7 +253,7 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
         next.ownerEpoch === start.ownerEpoch &&
         next.generation >= start.generation &&
         next.generation <= maxGeneration &&
-        (operation !== 'connect' || next.channel.candidateId === candidateId)
+        (!connecting || next.channel.candidateId === candidateId)
       ) {
         accept(next, 'command');
       }
@@ -338,6 +346,7 @@ export function useLiberty5(port: Liberty5UiPort | undefined, pickerOpen: boolea
     access: (action: Parameters<ReturnType<typeof createConsumer>['access']>[0]) =>
       ref.current?.access(action),
     connect: (id: CandidateId) => ref.current?.command('connect', id),
+    connectReadOnly: (id: CandidateId) => ref.current?.command('connectReadOnly', id),
     disconnect: () => ref.current?.command('disconnect', null),
     refresh: () => ref.current?.command('refresh', null),
   };

@@ -8,10 +8,10 @@ internal enum class Permission(val wire: String) {
     UNKNOWN("unknown"), GRANTED("granted"), DENIED("denied"), BLOCKED("blocked");
 }
 internal enum class Phase(val wire: String) {
-    IDLE("idle"), CONNECTING("connecting"), VALIDATING("validating"), READY("ready"), DISCONNECTING("disconnecting");
+    IDLE("idle"), CONNECTING("connecting"), VALIDATING("validating"), READY("ready"), READ_ONLY_OBSERVED("readOnlyObserved"), DISCONNECTING("disconnecting");
 }
 internal enum class Operation(val wire: String) {
-    LIST("list"), CONNECT("connect"), DISCONNECT("disconnect"), REFRESH("refresh"), MONITOR("monitor"), SDP("sdp"),
+    LIST("list"), CONNECT("connect"), CONNECT_READ_ONLY("connectReadOnly"), DISCONNECT("disconnect"), REFRESH("refresh"), MONITOR("monitor"), SDP("sdp"),
     RFCOMM_PROBE("rfcommProbe"), A3957_STATE_PROBE("a3957StateProbe"),
     A3957_PASSIVE_PROBE("a3957PassiveProbe");
 }

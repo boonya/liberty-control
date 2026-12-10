@@ -9,6 +9,7 @@ import com.liberty5control.bluetooth.CandidateId
 import com.liberty5control.protocol.A3957Status
 import com.liberty5control.protocol.A3957StatusReader
 import com.liberty5control.protocol.observeA3957State
+import com.liberty5control.protocol.streamA3957State
 import com.liberty5control.protocol.ProtocolFailure
 import com.liberty5control.protocol.VerifiedA3957Profile
 import com.liberty5control.transport.RfcommChannel
@@ -59,6 +60,7 @@ internal class Liberty5Owner(
         val nativeKey: String,
         val channel: RfcommChannel,
         val reader: A3957StatusReader,
+        val readOnly: Boolean,
     )
     private class Work(
         val epoch: String, val generation: Long, val operation: Operation,
@@ -242,9 +244,21 @@ internal class Liberty5Owner(
         if (diagnostic === work && work.workerDone && !work.aborting) diagnostic = null
     }
 
-    fun connect(id: CandidateId, reply: (ResultDto<Snapshot>) -> Unit) = reducer.execute {
-        val op = Operation.CONNECT
+    fun connect(id: CandidateId, reply: (ResultDto<Snapshot>) -> Unit) =
+        startConnection(id, Operation.CONNECT, reply)
+
+    fun connectReadOnly(id: CandidateId, reply: (ResultDto<Snapshot>) -> Unit) =
+        startConnection(id, Operation.CONNECT_READ_ONLY, reply)
+
+    private fun startConnection(id: CandidateId, op: Operation, reply: (ResultDto<Snapshot>) -> Unit) = reducer.execute {
+        val readOnly = op == Operation.CONNECT_READ_ONLY
         accessError()?.let { reply(failed(it, op)); return@execute }
+        if ((readOnly && state.channel.phase != Phase.IDLE) ||
+            session?.readOnly == true || pending?.operation == Operation.CONNECT_READ_ONLY
+        ) {
+            reply(failed("busy", op))
+            return@execute
+        }
         if (state.channel.candidateId == id) {
             if (state.channel.phase == Phase.READY) {
                 val generation = state.generation
@@ -322,20 +336,60 @@ internal class Liberty5Owner(
 
     private fun open(work: Work, id: CandidateId, key: String) {
         try {
-            // Production supplies null. Reserve rejects before creating any socket.
-            val channel = transport.reserve(id)
-            val active = Session(state.generation, id, key, channel, A3957StatusReader(channel, verifiedProfile))
+            val readOnly = work.operation == Operation.CONNECT_READ_ONLY
+            // Only the explicit experiment may use the candidate endpoint; share
+            // the diagnostic reservation, including during late factory cleanup.
+            val channel = (if (readOnly) diagnosticTransport else transport).reserve(id)
+            val active = Session(
+                state.generation, id, key, channel, A3957StatusReader(channel, verifiedProfile), readOnly,
+            )
             session = active
             worker(io, { channel.open() }) { result ->
                 if (!currentBeforeDeadline(work, active)) return@worker
                 result.fold({
                     publish(state.copy(channel = ChannelDto(Phase.VALIDATING, id)))
-                    arm(work, deadlines.validationMs)
-                    read(work, active)
+                    if (readOnly) observeLive(work, active)
+                    else {
+                        arm(work, deadlines.validationMs)
+                        read(work, active)
+                    }
                 }, { reject(work, failureCode(it)) })
             }
         } catch (e: Exception) {
             reject(work, failureCode(e))
+        }
+    }
+
+    private fun observeLive(work: Work, active: Session) {
+        fun isActive() = session === active && state.generation == active.generation
+        worker(io, {
+            streamA3957State(active.channel, sendRequest = true, checkActive = {
+                // In particular, do not start a write after retirement/deadline.
+                val allowed = reducer.submit<Boolean> {
+                    isActive() && (pending !== work || currentBeforeDeadline(work, active))
+                }.get()
+                if (!allowed) throw TransportFailure(TransportError.CANCELLED)
+            }) { status ->
+                devices.resolve(active.id)
+                // Apply backpressure: at most one pending frame on the reducer.
+                reducer.submit<Boolean> {
+                    if (!isActive()) return@submit false
+                    val first = pending === work
+                    if (first && !currentBeforeDeadline(work, active)) return@submit false
+                    publish(observed(active.id, status, readOnly = true))
+                    if (first) finish(work, ResultDto.Ok(state))
+                    true
+                }.get()
+            }
+        }) { result ->
+            if (!isActive()) return@worker
+            val code = result.exceptionOrNull()?.let(::failureCode) ?: "transportLost"
+            if (pending === work) {
+                if (currentBeforeDeadline(work, active)) reject(work, code)
+            } else {
+                invalidate(BridgeError(code, Operation.MONITOR))
+                monitor()
+            }
         }
     }
 
@@ -363,11 +417,11 @@ internal class Liberty5Owner(
         }
     }
 
-    private fun observed(id: CandidateId, status: A3957Status): Snapshot {
+    private fun observed(id: CandidateId, status: A3957Status, readOnly: Boolean = false): Snapshot {
         val now = utcMillis()
         return state.copy(
-            channel = ChannelDto(Phase.READY, id),
-            profile = ProfileDto(now),
+            channel = ChannelDto(if (readOnly) Phase.READ_ONLY_OBSERVED else Phase.READY, id),
+            profile = if (readOnly) null else ProfileDto(now),
             battery = status.battery?.let {
                 Observed(BatteryDto(
                     it.left?.let { step -> BatteryReadingDto.Steps(step.value, step.max) },
@@ -487,7 +541,8 @@ internal class Liberty5Owner(
             else -> state.bluetooth
         }
         val error = BridgeError(effective, work.operation)
-        val gatedBeforeSocket = code == "profileUnverified" && verifiedProfile == null
+        val gatedBeforeSocket = work.operation == Operation.CONNECT &&
+            code == "profileUnverified" && verifiedProfile == null
         publish(cleared(ChannelDto(error = error), bump = !gatedBeforeSocket)
             .copy(bluetooth = bluetooth))
         finish(work, ResultDto.Failed(error))

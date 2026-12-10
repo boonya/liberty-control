@@ -487,3 +487,40 @@ test('passive A3957 observation is separately opt-in and does not claim that tim
   expect(screen.queryByText('Керування підключено (A3957)')).toBeNull();
   expect(fake.port.bridge.connect).not.toHaveBeenCalled();
 });
+
+test('explicit live read-only action shows observations, not Ready or Refresh, and clears on disconnect', async () => {
+  const fake = fakePort();
+  const live: Snapshot = {
+    ...ready,
+    channel: { ...ready.channel, phase: 'readOnlyObserved' },
+    profile: null,
+    battery: {
+      value: { left: { scale: 'steps', value: 3, max: 9 }, right: null, case: null },
+      observedAtMs: 42,
+    },
+  };
+  const connectReadOnly = jest.fn(async (_id: CandidateId): Promise<Result<Snapshot>> => {
+    fake.emit(live);
+    return { ok: true, value: live };
+  });
+  const port = { ...fake.port, bridge: { ...fake.port.bridge, connectReadOnly } };
+  fake.port.bridge.disconnectControl.mockImplementationOnce(async () => {
+    const idle = { ...initial, generation: 2, revision: 4 };
+    fake.emit(idle);
+    return { ok: true, value: idle };
+  });
+
+  render(<App port={port} />);
+  openPicker();
+  await selectCandidate();
+  expect(connectReadOnly).not.toHaveBeenCalled();
+  await act(async () => press('Підключити лише для читання (експериментально)'));
+  expect(connectReadOnly).toHaveBeenCalledWith(candidate.id);
+  expect(fake.port.bridge.connect).not.toHaveBeenCalled();
+  expect(screen.getByText('Стан спостережено · лише читання (експериментально)')).toBeTruthy();
+  expect(screen.getByText(/3 \/ 9/)).toBeTruthy();
+  expect(screen.queryByText('Керування підключено (A3957)')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Оновити стан' })).toBeNull();
+  await act(async () => press('Відключити'));
+  expect(screen.queryByText(/3 \/ 9/)).toBeNull();
+});
