@@ -26,7 +26,63 @@ internal object Proto01Tests {
         unknownsAndModelDiscrimination()
         malformedResponses(frame)
         compareModeObservations()
+        planOfflineModeTransitions()
         println("PROTO-01 synthetic JVM checks passed")
+    }
+
+    private fun planOfflineModeTransitions() {
+        val modes = listOf(A3957Ambient.ANC, A3957Ambient.TRANSPARENCY, A3957Ambient.NORMAL)
+        // Vary active and dormant settings independently of the selector.
+        for (settings in listOf(
+            byteArrayOf(0x10, 0, 0, 0, 0, 0),
+            byteArrayOf(0x41, 1, 1, 0, 0, 3),
+            byteArrayOf(0x52, 1, 2, 1, 0, 3),
+        )) {
+            for ((fromIndex, from) in modes.withIndex()) {
+                for ((toIndex, to) in modes.withIndex()) {
+                    val before = byteArrayOf(fromIndex.toByte()) + settings
+                    val original = before.copyOf()
+                    val plan = planOfflineA3957ModeTransition(before, to)
+                    check(before.contentEquals(original))
+                    if (from == to) {
+                        check(plan == A3957ModeTransitionPlan.NoOp)
+                        continue
+                    }
+                    check(plan is A3957ModeTransitionPlan.OfflineCandidate)
+                    check(plan.from == from && plan.to == to)
+                    val expected = byteArrayOf(toIndex.toByte()) + settings
+                    val candidate = plan.copyBlock()
+                    check(candidate.contentEquals(expected))
+                    check(compareA3957Modes(before, candidate) ==
+                        A3957ModeComparison.Compared(from, to, emptySet(), false))
+                    before.fill(-1)
+                    candidate.fill(-1)
+                    check(plan.copyBlock().contentEquals(expected))
+                }
+            }
+        }
+
+        val valid = byteArrayOf(0, 0x52, 1, 2, 1, 0, 3)
+
+        for (target in modes) {
+            for (size in (0..6) + listOf(8, 14)) {
+                check(planOfflineA3957ModeTransition(valid.copyOf(size), target) == A3957ModeTransitionPlan.Rejected.WRONG_LENGTH)
+            }
+            val unsupported = listOf(0 to 3, 1 to 0x02, 1 to 0x62, 1 to 0x53, 2 to 2, 3 to 3, 6 to 1) +
+                (2..7).map { 4 to (1 or (1 shl it)) }
+            for ((offset, value) in unsupported) {
+                val input = valid.copyOf().also { it[offset] = value.toByte() }
+                check(planOfflineA3957ModeTransition(input, target) == A3957ModeTransitionPlan.Rejected.UNSUPPORTED_ENCODING)
+            }
+            for (wind in listOf(2, 3)) {
+                val input = valid.copyOf().also { it[4] = wind.toByte() }
+                check(planOfflineA3957ModeTransition(input, target) == A3957ModeTransitionPlan.Rejected.WIND_DETECTION_ACTIVE)
+            }
+            for (sensitivity in 1..255) {
+                val input = valid.copyOf().also { it[5] = sensitivity.toByte() }
+                check(planOfflineA3957ModeTransition(input, target) == A3957ModeTransitionPlan.Rejected.OPAQUE_SENSITIVITY)
+            }
+        }
     }
 
     private fun compareModeObservations() {

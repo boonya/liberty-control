@@ -1,10 +1,10 @@
-# MODE-01 · Read-only ambient-mode comparison
+# MODE-01 · Read-only ambient-mode comparison and offline planning
 
 **Decision: Bluetooth writes remain deferred.** The pinned reference describes how to construct
 an A3957 mode-change packet, but does not establish that it preserves
 all other sound-mode settings on firmware 3.90. The in-app diagnostic reuses the Kotlin
-comparator on the existing experimental read-only stream. There is no planner, encoder,
-new transport path or mutation. The
+comparator on the existing experimental read-only stream. A separate offline planner
+is not wired into the app. There is no command encoder, new transport path or mutation. The
 [G1 smoke test](liberty5-g1-evidence.md) does not supply a verified,
 fresh settings snapshot or any write evidence.
 
@@ -73,6 +73,26 @@ dormant settings persist after returning to a mode, or that anything
 outside this block was preserved. No raw bytes are exposed via G1 or the
 UI. Synthetic fixtures run with the [PROTO-01 standalone JVM checks](liberty5-protocol.md#synthetic-checks-standalone-jvm-no-android-sdk-or-apk).
 
+## Experimental offline transition planner
+
+`planOfflineA3957ModeTransition` takes a seven-byte observation and an explicit
+ANC, Transparency or Normal target. The caller must establish the observation's
+provenance; the planner does not validate device identity, session or freshness.
+It uses the same canonical field checks as the comparator and additionally rejects
+active wind detection (an inbound transient bit) and nonzero opaque sensitivity.
+Zero sensitivity is an offline fixture constraint, **not** a documented device
+default or a value established safe to replay. It is never substituted for a
+different observed value. All checks precede no-op detection.
+
+An accepted same-selector request returns no data. Otherwise the planner copies the
+block and changes byte 0 only, leaving bytes 1–6 exactly as observed, including
+settings for inactive modes. The result is labeled `OfflineCandidate`. It is not
+a command or a device-safe payload and says nothing about firmware persistence.
+There are no live callers. The standalone JVM suite exercises synthetic fixtures
+for all six directions, same-selector requests, byte preservation with varied
+settings, and rejection of malformed, reserved, transient and opaque values.
+No repeat physical switching test is needed for this offline work.
+
 ## In-app diagnostic: manual use
 
 1. In Liberty 5 Control, select bonded Liberty 5 earbuds and start the **experimental
@@ -126,33 +146,30 @@ request, notification acknowledgment or mode-setting command is sent.
 
 ## Remaining hardware gate
 
-The prior HCI capture was unavailable. No retry is required for offline
-comparison or its tests; the missing evidence still blocks writes.
+The prior HCI capture was unavailable. The following is a separate, owner-approved
+validation task, not part of offline planner acceptance. Keep Liberty 5 Control
+read-only throughout this task.
 
-1. Keep this app read-only. With separate owner approval, observe
-   ordinary mode-only changes made in the official app on A3957 /
-   firmware 3.90. Start with the G1 privacy and service-mapping
-   procedures; keep captures local and report only sanitized facts.
-   Record both directions of each relevant mode transition, including
-   returns to the starting mode and representative nondefault ANC,
-   transparency and wind-suppression settings. Compare the official
-   outbound format with inbound state before and after each transition;
-   identify which bytes/bits are echoed, omitted, normalized or
-   transient. Check dormant settings after returning to their modes,
-   not just the visible selector or an ACK.
-2. Establish what constitutes fresh same-session state, acceptance
-   versus rejection, and independent post-change confirmation. Separate
-   replies from updates, duplicates and late frames; treat timeout or
-   disconnect as an unknown outcome, not grounds for retry. Record
-   unresolved variations rather than guessing defaults or injecting
-   negative test packets into hardware.
-3. If the evidence supports a bounded lossless transition, implement
-   only an isolated pure Kotlin planner first. Use synthetic fixtures
-   for supported transitions, no-op, truncation, unknown fields and
-   stale/mismatched snapshots. Verify that only the selector changes
-   among settings and reject anything outside the verified domain.
-   Integration and owner-controlled app-write acceptance remain
-   separate decisions.
+1. Scope the session to owner-controlled A3957 earbuds on firmware 3.90 and the
+   official Soundcore app. Follow the G1 privacy and service-mapping procedures;
+   keep captures local and report only sanitized results. Capture the official
+   app's mode changes together with correlated inbound observations. Log each
+   ordered transition, starting with a known settings baseline; exercise all six
+   directions with representative nondefault ANC, transparency and wind
+   suppression settings. Verify dormant settings again after returning to their
+   modes, not just the visible selector or an ACK.
+2. Compare the official outbound bytes and the fresh inbound blocks to identify
+   what the official app echoes, omits or normalizes. In particular, resolve the
+   semantics of sensitivity and the treatment of wind detection and reserved bits.
+   Distinguish replies, updates, duplicates and late frames, and establish an
+   independent post-change readback. Treat timeout or disconnect as an unknown
+   outcome, not grounds for retry; do not send negative test packets to hardware.
+3. Review the evidence before proposing a narrowly scoped app-originated write
+   trial. Any such trial needs separate approval and a verified same-device,
+   same-session baseline, a single explicitly authorized transition, no retries,
+   and independent readback of selector and settings. Stop on any ambiguity or
+   difference. Do not enable UI writes or send offline candidates as part of this
+   validation task.
 
 ## Hardware observation
 
@@ -162,12 +179,14 @@ The owner reported that Liberty 5 Control displayed the corresponding mode after
 In a subsequent MODE-01 hardware check, the owner reported **no newer
 full state frame after switching ambient mode using an earbud control**.
 This does not show whether a mode-only frame was sent: that build's
-comparison only counted full state frames. The new `06 01` path is
-verified by synthetic tests only; repeat the physical check to learn
-whether the device emits a supported update on that connection.
+comparison only counted full state frames. The later checks below used an APK with mode-only observation support.
 
 On the APK from `b59c9bb`, the owner reported that switching on the earbuds updated the displayed mode. The comparison screenshot showed Transparency → ANC, no differences in modeled settings, and unchanged wind detection. This is one observed transition on one device; other transitions, nondefault settings, and writes from Liberty 5 Control remain unverified.
 
 The reverse transition (ANC → Transparency) on the same APK also showed no differences in modeled settings and unchanged wind detection. This confirms the read-only comparison in both directions for these observed samples, not app-originated writes or preservation of nondefault settings.
+
+The owner later reported that physical switching works among all three modes.
+This is a report of switching and read-side behavior, not a record of all six
+ordered transitions, nondefault settings preservation, or app-originated writes.
 
 [pin]: https://github.com/Oppzippy/OpenSCQ30/tree/282fc22521a97f78f12f15e9a403dc27e09214c0/lib/src/devices/soundcore

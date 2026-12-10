@@ -54,7 +54,7 @@ internal fun compareA3957Modes(before: ByteArray, after: ByteArray): A3957ModeCo
     )
 }
 
-private class ModeObservation(
+internal class ModeObservation(
     val ambient: A3957Ambient,
     val manual: Int,
     val adaptive: Int,
@@ -67,7 +67,8 @@ private class ModeObservation(
 )
 
 // OpenSCQ30 PROTO-01 pin: A3957 SoundModes and common packed strengths/WindNoise.
-private fun decodeModeObservation(bytes: ByteArray): ModeObservation? {
+internal fun decodeModeObservation(bytes: ByteArray): ModeObservation? {
+    if (bytes.size != 7) return null
     val ambient = when (bytes.octet(0)) {
         0 -> A3957Ambient.ANC
         1 -> A3957Ambient.TRANSPARENCY
