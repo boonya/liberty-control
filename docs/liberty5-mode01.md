@@ -168,4 +168,6 @@ whether the device emits a supported update on that connection.
 
 On the APK from `b59c9bb`, the owner reported that switching on the earbuds updated the displayed mode. The comparison screenshot showed Transparency → ANC, no differences in modeled settings, and unchanged wind detection. This is one observed transition on one device; other transitions, nondefault settings, and writes from Liberty 5 Control remain unverified.
 
+The reverse transition (ANC → Transparency) on the same APK also showed no differences in modeled settings and unchanged wind detection. This confirms the read-only comparison in both directions for these observed samples, not app-originated writes or preservation of nondefault settings.
+
 [pin]: https://github.com/Oppzippy/OpenSCQ30/tree/282fc22521a97f78f12f15e9a403dc27e09214c0/lib/src/devices/soundcore
