@@ -57,6 +57,8 @@ bridge delivery, real-device profile acceptance, or protocol correlation.
 
 ## Physical path and remaining gates
 
+**Picker smoke test passed (owner-reported):** On Android 17, using [APK run 48546000269](https://github.com/boonya/liberty5-control/actions/runs/48546000269) (`dba4075`), the owner granted Bluetooth permission, saw the bonded-device list, selected Liberty 5 (firmware 3.90), and tapped Connect. The app showed «Профіль A3957 не підтверджено», as expected. Live RFCOMM and status reads were not verified; G1 remains open.
+
 1. Install the signed GitHub Actions APK on the Android 17 test phone. Record
    the run URL, commit, OS build and earbud firmware if known. Open the picker,
    deny Nearby devices, then retry and grant; if Android blocks a subsequent

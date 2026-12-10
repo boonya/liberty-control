@@ -45,3 +45,5 @@ CI запускає lint, typecheck і тести React Native та переві
 
 Початковий тестовий APK без Metro відкрився на фізичному телефоні з Android 17;
 власник підтвердив перехід до вибору навушників і назад (G0).
+
+The [MIT notice](LICENSE) is from the React Native template.
