@@ -25,6 +25,8 @@ internal object Int01Tests {
         productionGateAndPermission()
         diagnosticOnlyOpensAndCloses()
         diagnosticCancellationAndTimeout()
+        experimentalStateObservation()
+        experimentalStateReadTimeout()
         syntheticValidationAndInvalidation()
         switchClosesBeforeOpening()
         openTimeoutClosesAndUnblocks()
@@ -100,6 +102,52 @@ internal object Int01Tests {
             socket.closed.waitDone()
             socket.connectExited.waitDone()
             check(snapshot(owner) == before && bt.sockets.isEmpty())
+        }
+    }
+
+    private fun experimentalStateObservation() {
+        for (valid in listOf(true, false)) {
+            val bt = Peer().apply { expectedUuid = diagnosticUuid }
+            val store = MemoryStore()
+            val owner = Liberty5Owner(BondedDevices(bt), store, null)
+            val id = candidate(owner)
+            val before = snapshot(owner)
+            val client = Any()
+            val probe = start<ResultDto<Unit>> { owner.probeA3957State(client, "state", id, it) }
+            val socket = bt.nextSocket()
+            socket.nextWrite()
+            check(socket.lastWrite?.contentEquals(byteArrayOf(8, -18, 0, 0, 0, 1, 1, 10, 0, 2)) == true)
+            failure("busy", waitFor<ResultDto<Unit>> { owner.probeRfcomm(client, "transport", id, it) })
+            val frame = response()
+            if (!valid) frame[frame.lastIndex] = (frame.last() + 1).toByte()
+            socket.reads.add(frame.copyOfRange(0, 31))
+            socket.reads.add(frame.copyOfRange(31, frame.size))
+            if (valid) ok(probe.await()) else failure("invalidResponse", probe.await())
+            socket.closed.waitDone()
+            check(socket.writes.isEmpty() && bt.sockets.isEmpty())
+            check(snapshot(owner) == before && store.value == null)
+            failure("profileUnverified", waitFor { owner.connect(id, it) })
+        }
+    }
+
+    private fun experimentalStateReadTimeout() {
+        for (cancel in listOf(true, false)) {
+            val bt = Peer().apply { expectedUuid = diagnosticUuid }
+            val owner = Liberty5Owner(BondedDevices(bt), MemoryStore(), null,
+                Deadlines(openMs = if (cancel) 5_000 else 800))
+            val id = candidate(owner)
+            val before = snapshot(owner)
+            val client = Any()
+            val probe = start<ResultDto<Unit>> { owner.probeA3957State(client, "state", id, it) }
+            val socket = bt.nextSocket()
+            socket.nextWrite()
+            socket.readEntered.waitDone()
+            if (cancel) owner.cancelRfcommProbe(client, "state")
+            val result = probe.await()
+            failure(if (cancel) "cancelled" else "timeout", result)
+            check((result as ResultDto.Failed).error.operation == Operation.A3957_STATE_PROBE)
+            socket.closed.waitDone()
+            check(snapshot(owner) == before && socket.writes.isEmpty() && bt.sockets.isEmpty())
         }
     }
 
@@ -290,6 +338,8 @@ internal object Int01Tests {
         val closed = CountDownLatch(1)
         val reads = LinkedBlockingQueue<ByteArray>()
         val writes = LinkedBlockingQueue<Int>()
+        @Volatile var lastWrite: ByteArray? = null
+        val readEntered = CountDownLatch(1)
         override fun connect() {
             opened.countDown()
             try { if (blockOpen) { closed.waitDone(); throw IOException() } }
@@ -302,6 +352,7 @@ internal object Int01Tests {
         }
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
             check(!transportOnly) { "Probe invoked read" }
+            readEntered.countDown()
             val part = checkNotNull(reads.poll(5, TimeUnit.SECONDS))
             if (part.isEmpty()) throw IOException()
             part.copyInto(buffer, offset)
@@ -309,6 +360,7 @@ internal object Int01Tests {
         }
         override fun write(buffer: ByteArray, offset: Int, length: Int) {
             check(!transportOnly) { "Probe invoked write" }
+            lastWrite = buffer.copyOfRange(offset, offset + length)
             writes.add(length)
         }
         fun nextWrite() { check(writes.poll(5, TimeUnit.SECONDS) == 10) }

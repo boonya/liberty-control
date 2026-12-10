@@ -18,6 +18,7 @@ import type {
   Liberty5UiPort,
   Result,
   RfcommEvidence,
+  A3957StateEvidence,
   SdpEvidence,
   Snapshot,
 } from './liberty5Bridge';
@@ -197,13 +198,15 @@ function RfcommDiagnostic({
   id,
   diagnostic,
   disabled,
+  stateProbe = false,
 }: {
   id: CandidateId;
-  diagnostic: NonNullable<Liberty5UiPort['rfcommDiagnostic']>;
+  diagnostic: NonNullable<Liberty5UiPort['rfcommDiagnostic' | 'a3957StateDiagnostic']>;
+  stateProbe?: boolean;
   disabled: boolean;
 }) {
   const request = useRef<string | null>(null);
-  const [state, setState] = useState<Result<RfcommEvidence> | 'running' | null>(null);
+  const [state, setState] = useState<Result<RfcommEvidence | A3957StateEvidence> | 'running' | null>(null);
   useEffect(() => {
     const listener = AppState.addEventListener('change', next => {
       if (next !== 'active' && request.current !== null) {
@@ -227,11 +230,11 @@ function RfcommDiagnostic({
     const token = String(++nextRfcommRequest);
     request.current = token;
     setState('running');
-    let result: Result<RfcommEvidence>;
+    let result: Result<RfcommEvidence | A3957StateEvidence>;
     try {
       result = await diagnostic.run(id, token);
     } catch {
-      result = { ok: false, error: { code: 'internal', operation: 'rfcommProbe' } };
+      result = { ok: false, error: { code: 'internal', operation: stateProbe ? 'a3957StateProbe' : 'rfcommProbe' } };
     }
     if (request.current === token) {
       request.current = null;
@@ -242,19 +245,20 @@ function RfcommDiagnostic({
   return (
     <View style={styles.readings}>
       <Text style={styles.text}>
-        Лише для ваших сполучених Liberty 5: одна спроба RFCOMM без обміну даними застосунку,
-        до 10 секунд. Може коротко встановити Bluetooth-з’єднання.
+        {stateProbe
+          ? 'Лише для ваших сполучених Liberty 5: одна спроба RFCOMM і один запит читання стану A3957, до 10 секунд. Стан може надійти без запиту.'
+          : 'Лише для ваших сполучених Liberty 5: одна спроба RFCOMM без обміну даними застосунку, до 10 секунд. Може коротко встановити Bluetooth-з’єднання.'}
       </Text>
       <Text style={styles.text} selectable>0cf12d31-fac3-4553-bd80-d6832e7b3957</Text>
       <Action
-        label="Запустити експериментальну перевірку RFCOMM"
+        label={stateProbe ? "Запустити експериментальне читання стану A3957" : "Запустити експериментальну перевірку RFCOMM"}
         onPress={run}
         disabled={disabled || state === 'running'}
       />
       {state === 'running' && (
         <>
-          <Text style={styles.text} accessibilityLiveRegion="polite">Перевіряємо лише транспорт RFCOMM…</Text>
-          <Action label="Скасувати перевірку RFCOMM" onPress={() => {
+          <Text style={styles.text} accessibilityLiveRegion="polite">{stateProbe ? "Шукаємо коректний стан A3957…" : "Перевіряємо лише транспорт RFCOMM…"}</Text>
+          <Action label={stateProbe ? "Скасувати читання стану A3957" : "Скасувати перевірку RFCOMM"} onPress={() => {
             if (request.current !== null) {
               diagnostic.cancel(request.current);
             }
@@ -264,8 +268,14 @@ function RfcommDiagnostic({
       {state && state !== 'running' && (
         <Text style={styles.text} accessibilityLiveRegion="polite">
           {state.ok
-            ? 'RFCOMM-з’єднання відкрито й закрито. Протокол A3957 не перевірено.'
-            : state.error.code === 'timeout'
+            ? state.value.outcome === 'validA3957StateObserved'
+              ? 'Отримано коректний стан A3957. Його зв’язок із запитом не підтверджено. З’єднання закрито.'
+              : 'RFCOMM-з’єднання відкрито й закрито. Протокол A3957 не перевірено.'
+            : stateProbe
+              ? 'Коректний стан A3957 не підтверджено. ' + (state.error.code === 'timeout'
+                ? 'Спроба не завершилася за 10 секунд.'
+                : errorMessage[state.error.code])
+              : state.error.code === 'timeout'
               ? 'Перевірка RFCOMM не завершилася за 10 секунд.'
               : state.error.code === 'transportFailure'
                 ? 'Не вдалося відкрити або закрити RFCOMM-з’єднання.'
@@ -414,6 +424,15 @@ function Picker({
           key={selection.id}
           id={selection.id}
           diagnostic={port.rfcommDiagnostic}
+          disabled={actionsDisabled || snapshot.channel.phase !== 'idle'}
+        />
+      )}
+      {selection && port.a3957StateDiagnostic && (
+        <RfcommDiagnostic
+          key={`state-${selection.id}`}
+          id={selection.id}
+          diagnostic={port.a3957StateDiagnostic}
+          stateProbe
           disabled={actionsDisabled || snapshot.channel.phase !== 'idle'}
         />
       )}

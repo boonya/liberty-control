@@ -28,7 +28,7 @@ export type ErrorCode =
   | 'internal';
 export type BridgeError = {
   code: ErrorCode;
-  operation: 'list' | 'connect' | 'disconnect' | 'refresh' | 'monitor' | 'sdp' | 'rfcommProbe';
+  operation: 'list' | 'connect' | 'disconnect' | 'refresh' | 'monitor' | 'sdp' | 'rfcommProbe' | 'a3957StateProbe';
 };
 export type Observed<T> = { value: T; observedAtMs: number };
 export type BatteryReading =
@@ -85,6 +85,7 @@ export type SdpEvidence = {
 };
 
 export type RfcommEvidence = { outcome: 'connectedAndClosed' };
+export type A3957StateEvidence = { outcome: 'validA3957StateObserved' };
 
 // UI-only companion to the bridge contract, scoped to the current bonded list.
 export type RememberedSelection = {
@@ -100,6 +101,10 @@ export type Liberty5UiPort = {
   lookupSdpServices?(id: CandidateId): Promise<Result<SdpEvidence>>;
   rfcommDiagnostic?: {
     run(id: CandidateId, requestId: string): Promise<Result<RfcommEvidence>>;
+    cancel(requestId: string): void;
+  };
+  a3957StateDiagnostic?: {
+    run(id: CandidateId, requestId: string): Promise<Result<A3957StateEvidence>>;
     cancel(requestId: string): void;
   };
   getRememberedSelection?(): Promise<RememberedSelection>;

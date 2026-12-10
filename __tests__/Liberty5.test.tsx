@@ -434,3 +434,26 @@ test('RFCOMM cancellation is request-scoped and changing the selection clears th
   await act(async () => second.resolve({ ok: true, value: { outcome: 'connectedAndClosed' } }));
   expect(screen.queryByText(rfcommSuccess)).toBeNull();
 });
+
+test('experimental state probe requires an explicit action and does not imply correlation or Ready', async () => {
+  const fake = fakePort();
+  const response = deferred<Result<{ outcome: 'validA3957StateObserved' }>>();
+  const run = jest.fn((_id: CandidateId, _request: string) => response.promise);
+  const cancel = jest.fn();
+  const label = 'Запустити експериментальне читання стану A3957';
+  render(<App port={{ ...fake.port, a3957StateDiagnostic: { run, cancel } }} />);
+  await act(async () => openPicker());
+  expect(screen.queryByRole('button', { name: label })).toBeNull();
+  await selectCandidate();
+  expect(run).not.toHaveBeenCalled();
+  press(label);
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(run).toHaveBeenCalledWith(candidate.id, expect.any(String));
+  expect(button(label)).toBeDisabled();
+  await act(async () => response.resolve({ ok: true, value: { outcome: 'validA3957StateObserved' } }));
+  expect(screen.getByText('Отримано коректний стан A3957. Його зв’язок із запитом не підтверджено. З’єднання закрито.')).toBeTruthy();
+  expect(screen.queryByText('Керування підключено (A3957)')).toBeNull();
+  expect(fake.port.bridge.connect).not.toHaveBeenCalled();
+  expect(fake.port.bridge.refresh).not.toHaveBeenCalled();
+  expect(cancel).not.toHaveBeenCalled();
+});

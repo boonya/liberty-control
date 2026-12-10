@@ -90,64 +90,87 @@ internal class A3957StatusReader(
         }
     }
 
-    private fun decodeState(body: ByteArray): A3957Status {
-        if (body.size != 154) invalidResponse()
-        checkFirmware(body)
-        checkModelMarker(body)
-
-        val left = body.batterySteps(2)
-        val right = body.batterySteps(3)
-        val case = body.batterySteps(37)
-        return A3957Status(
-            battery = if (left == null && right == null && case == null) null else A3957Battery(left, right, case),
-            ambient = when (body.octet(119)) {
-                0 -> A3957Ambient.ANC
-                1 -> A3957Ambient.TRANSPARENCY
-                2 -> A3957Ambient.NORMAL
-                else -> null
-            },
-            multipointEnabled = when (body.octet(130)) {
-                0 -> false
-                1 -> true
-                else -> null
-            },
-        )
-    }
-
-    private fun checkFirmware(body: ByteArray) {
-        fun present(at: Int): Boolean = (0..4).all { offset ->
-            val byte = body.octet(at + offset)
-            if (offset == 2) byte == '.'.code else byte in '0'.code..'9'.code
-        }
-        fun absent(at: Int): Boolean = (0..4).all { body.octet(at + it) == 0 } ||
-            (0..4).all { body.octet(at + it) == 0xff }
-
-        val left = present(6)
-        val right = present(11)
-        if (!(left && (right || absent(11)) || right && absent(6))) invalidResponse()
-    }
-
-    private fun checkModelMarker(body: ByteArray) {
-        // Check the legacy model-bearing serial form in-place; never expose or store it.
-        fun alnum(c: Int): Boolean = c in '0'.code..'9'.code ||
-            c in 'A'.code..'Z'.code || c in 'a'.code..'z'.code
-        fun hex(c: Int): Boolean = c in '0'.code..'9'.code ||
-            c in 'A'.code..'F'.code || c in 'a'.code..'f'.code
-
-        if (!(16..31).all { alnum(body.octet(it)) }) invalidResponse()
-        if (!(20..31).all { hex(body.octet(it)) }) {
-            throw ProtocolFailure(ProtocolError.PROFILE_UNVERIFIED)
-        }
-        fun hasPrefix(model: String): Boolean =
-            model.indices.all { body.octet(16 + it) == model[it].code }
-
-        when {
-            hasPrefix("3957") -> return
-            hasPrefix("3954") || hasPrefix("3955") -> throw ProtocolFailure(ProtocolError.INCOMPATIBLE_PROFILE)
-            else -> throw ProtocolFailure(ProtocolError.PROFILE_UNVERIFIED)
-        }
-    }
-
-    private fun ByteArray.batterySteps(at: Int): BatterySteps? =
-        octet(at).takeIf { it in 0..9 }?.let { BatterySteps(value = it, max = 9) }
 }
+
+/** Single experimental observation. The inbound opcode is shared with unsolicited state. */
+internal fun observeA3957State(channel: RfcommChannel, checkActive: () -> Unit) {
+    val decoder = InboundFrames()
+    val chunk = ByteArray(512)
+    checkActive()
+    channel.write(stateRequest())
+    while (true) {
+        checkActive()
+        val count = channel.read(chunk)
+        checkActive()
+        if (count !in 1..chunk.size) invalidResponse()
+        var observed = false
+        decoder.accept(chunk, count) { command, body ->
+            if (command == STATE_COMMAND && !observed) {
+                decodeState(body)
+                observed = true
+            }
+        }
+        if (observed) return
+    }
+}
+
+private fun decodeState(body: ByteArray): A3957Status {
+    if (body.size != 154) invalidResponse()
+    checkFirmware(body)
+    checkModelMarker(body)
+
+    val left = body.batterySteps(2)
+    val right = body.batterySteps(3)
+    val case = body.batterySteps(37)
+    return A3957Status(
+        battery = if (left == null && right == null && case == null) null else A3957Battery(left, right, case),
+        ambient = when (body.octet(119)) {
+            0 -> A3957Ambient.ANC
+            1 -> A3957Ambient.TRANSPARENCY
+            2 -> A3957Ambient.NORMAL
+            else -> null
+        },
+        multipointEnabled = when (body.octet(130)) {
+            0 -> false
+            1 -> true
+            else -> null
+        },
+    )
+}
+
+private fun checkFirmware(body: ByteArray) {
+    fun present(at: Int): Boolean = (0..4).all { offset ->
+        val byte = body.octet(at + offset)
+        if (offset == 2) byte == '.'.code else byte in '0'.code..'9'.code
+    }
+    fun absent(at: Int): Boolean = (0..4).all { body.octet(at + it) == 0 } ||
+        (0..4).all { body.octet(at + it) == 0xff }
+
+    val left = present(6)
+    val right = present(11)
+    if (!(left && (right || absent(11)) || right && absent(6))) invalidResponse()
+}
+
+private fun checkModelMarker(body: ByteArray) {
+    // Check the legacy model-bearing serial form in-place; never expose or store it.
+    fun alnum(c: Int): Boolean = c in '0'.code..'9'.code ||
+        c in 'A'.code..'Z'.code || c in 'a'.code..'z'.code
+    fun hex(c: Int): Boolean = c in '0'.code..'9'.code ||
+        c in 'A'.code..'F'.code || c in 'a'.code..'f'.code
+
+    if (!(16..31).all { alnum(body.octet(it)) }) invalidResponse()
+    if (!(20..31).all { hex(body.octet(it)) }) {
+        throw ProtocolFailure(ProtocolError.PROFILE_UNVERIFIED)
+    }
+    fun hasPrefix(model: String): Boolean =
+        model.indices.all { body.octet(16 + it) == model[it].code }
+
+    when {
+        hasPrefix("3957") -> return
+        hasPrefix("3954") || hasPrefix("3955") -> throw ProtocolFailure(ProtocolError.INCOMPATIBLE_PROFILE)
+        else -> throw ProtocolFailure(ProtocolError.PROFILE_UNVERIFIED)
+    }
+}
+
+private fun ByteArray.batterySteps(at: Int): BatterySteps? =
+    octet(at).takeIf { it in 0..9 }?.let { BatterySteps(value = it, max = 9) }

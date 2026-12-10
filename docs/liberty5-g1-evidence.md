@@ -2,7 +2,8 @@
 
 The picker worked on Android 17 with firmware 3.90; it did not open a
 control socket. Keep normal Connect returning `profileUnverified`. The
-optional RFCOMM experiment below does not send vendor test packets.
+transport check sends no vendor data; the separately labeled state probe
+sends only the source-backed read request.
 
 ## Optional app evidence: service UUID lookup only
 
@@ -47,6 +48,36 @@ app's endpoint or that A3957 commands or status were verified. Failure
 or timeout does not establish that the service is absent. Record only the
 outcome and the environment if useful; the app does not log or persist the
 result, establish a control session, advance Ready or change the G1 gate.
+
+### Observed transport evidence
+
+The owner reported that the PR #7 experimental secure RFCOMM socket for
+the UUID above opened and closed successfully on Android 17 / Liberty 5
+firmware 3.90. This is a transport-only observation, not an official-app
+SDP/channel mapping or a protocol result. **Valid A3957 state on hardware:
+not yet tested by this probe.**
+
+## Optional app evidence: experimental read-only A3957 state probe
+
+Use the same picker, already-bonded headset and precautions as above.
+Tap **Запустити експериментальне читання стану A3957**. The app attempts
+one secure socket on the same exact UUID and sends one bodyless
+`RequestState` (`01 01`), with no retries, fallback, acknowledgments,
+peer enumeration, or mutating commands. A single 10-second deadline
+covers open, write, read and cleanup outcome. The app closes the
+socket on completion, timeout or cancellation and holds the diagnostic
+slot until the worker and any cancellation cleanup exit. Leaving the
+picker or backgrounding the app cancels the attempt.
+
+Success reports only that a valid A3957 state frame was observed and
+the socket closed. The parser checks framing, checksum, state layout
+and model discriminator. A state may already have been queued on
+socket open or arrive without any causal link to the request. Failure
+means the probe did not establish a valid observation, not that the
+service or state traffic is absent. No raw frames, identifiers or
+decoded status fields are surfaced, logged or persisted. Record only the
+outcome and environment. Normal Connect, the verified profile and Ready
+remain unchanged.
 
 ## Why the experiment does not validate G1
 
@@ -137,12 +168,10 @@ applicable, service evidence, relative timings/counts, validation
 booleans and remaining unknowns. Do not share ZIPs, traces, full
 screenshots, MAC addresses, serials, socket handles or host IDs.
 
-- **No exact service mapping:** no socket probe. Picker behavior unchanged.
-- **Exact service mapping plus model-shaped traffic, but no defensible
-  reply discriminator:** still no status-reading path accepted as a
-  request/reply diagnostic. If a separate connection-only diagnostic is
-  later approved, it can establish at most transport access; it does not
-  validate a model, read status or advance Ready.
+- **No exact official-app service mapping or no defensible reply
+  discriminator:** no verified control path or request/reply claim.
+  The opt-in probes above establish at most transport access and an
+  uncorrelated state observation; they do not fill either evidence gap.
 - **Exact mapping plus independently reviewed discriminator:** document
   precisely how it excludes unsolicited, duplicate and late responses
   across fresh connection and repeated refresh. A distinct read is worth
