@@ -82,11 +82,11 @@ android {
         applicationId "com.liberty5control"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 2
-        versionName "1.1"
+        versionCode 3
+        versionName "1.2"
     }
     signingConfigs {
-        // Local test signing only. Never distribute this key or use it for production.
+        // Test signing only; CI restores this key from a repository secret.
         localTest {
             storeFile rootProject.file("../.tooling/signing/liberty5-test.keystore")
             storePassword 'android'
