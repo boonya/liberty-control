@@ -28,7 +28,7 @@ export type ErrorCode =
   | 'internal';
 export type BridgeError = {
   code: ErrorCode;
-  operation: 'list' | 'connect' | 'disconnect' | 'refresh' | 'monitor' | 'sdp' | 'rfcommProbe' | 'a3957StateProbe';
+  operation: 'list' | 'connect' | 'disconnect' | 'refresh' | 'monitor' | 'sdp' | 'rfcommProbe' | 'a3957StateProbe' | 'a3957PassiveProbe';
 };
 export type Observed<T> = { value: T; observedAtMs: number };
 export type BatteryReading =
@@ -107,6 +107,7 @@ export type Liberty5UiPort = {
     run(id: CandidateId, requestId: string): Promise<Result<A3957StateEvidence>>;
     cancel(requestId: string): void;
   };
+  a3957PassiveDiagnostic?: Liberty5UiPort['a3957StateDiagnostic'];
   getRememberedSelection?(): Promise<RememberedSelection>;
   requestBluetoothPermission(): Promise<void>;
   openAppSettings(): Promise<void>;

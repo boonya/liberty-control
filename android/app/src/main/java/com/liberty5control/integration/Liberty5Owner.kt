@@ -173,6 +173,9 @@ internal class Liberty5Owner(
     fun probeA3957State(client: Any, requestId: String, id: CandidateId, reply: (ResultDto<Unit>) -> Unit) =
         runDiagnostic(client, requestId, id, Operation.A3957_STATE_PROBE, reply)
 
+    fun probeA3957Passive(client: Any, requestId: String, id: CandidateId, reply: (ResultDto<Unit>) -> Unit) =
+        runDiagnostic(client, requestId, id, Operation.A3957_PASSIVE_PROBE, reply)
+
     private fun runDiagnostic(
         client: Any, requestId: String, id: CandidateId, op: Operation, reply: (ResultDto<Unit>) -> Unit,
     ) = reducer.execute {
@@ -194,7 +197,11 @@ internal class Liberty5Owner(
                 }
                 checkActive()
                 channel.open()
-                if (op == Operation.A3957_STATE_PROBE) observeA3957State(channel, ::checkActive)
+                when (op) {
+                    Operation.A3957_STATE_PROBE -> observeA3957State(channel, sendRequest = true, checkActive = ::checkActive)
+                    Operation.A3957_PASSIVE_PROBE -> observeA3957State(channel, sendRequest = false, checkActive = ::checkActive)
+                    else -> Unit
+                }
             } finally {
                 channel.close()
             }

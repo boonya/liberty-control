@@ -457,3 +457,33 @@ test('experimental state probe requires an explicit action and does not imply co
   expect(fake.port.bridge.refresh).not.toHaveBeenCalled();
   expect(cancel).not.toHaveBeenCalled();
 });
+
+test('passive A3957 observation is separately opt-in and does not claim that timeout rules out unsolicited state', async () => {
+  const fake = fakePort();
+  const response = deferred<Result<{ outcome: 'validA3957StateObserved' }>>();
+  const run = jest.fn((_id: CandidateId, _request: string) => response.promise);
+  const request = jest.fn();
+  const cancel = jest.fn();
+  const label = 'Запустити пасивне спостереження стану A3957';
+  render(<App port={{
+    ...fake.port,
+    a3957PassiveDiagnostic: { run, cancel },
+    a3957StateDiagnostic: { run: request, cancel },
+  }} />);
+  await act(async () => openPicker());
+  expect(screen.queryByRole('button', { name: label })).toBeNull();
+  await selectCandidate();
+  expect(run).not.toHaveBeenCalled();
+  press(label);
+  expect(run).toHaveBeenCalledWith(candidate.id, expect.any(String));
+  expect(request).not.toHaveBeenCalled();
+  expect(button(label)).toBeDisabled();
+  await act(async () => response.resolve({ ok: false, error: { code: 'timeout', operation: 'a3957PassiveProbe' } }));
+  expect(screen.getByText(/Це не виключає надходження стану без запиту/)).toBeTruthy();
+  run.mockResolvedValueOnce({ ok: true, value: { outcome: 'validA3957StateObserved' } });
+  await act(async () => press(label));
+  expect(screen.getByText('Отримано коректний стан A3957 без надсилання даних застосунку. З’єднання закрито.')).toBeTruthy();
+  expect(request).not.toHaveBeenCalled();
+  expect(screen.queryByText('Керування підключено (A3957)')).toBeNull();
+  expect(fake.port.bridge.connect).not.toHaveBeenCalled();
+});

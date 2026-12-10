@@ -12,7 +12,8 @@ internal enum class Phase(val wire: String) {
 }
 internal enum class Operation(val wire: String) {
     LIST("list"), CONNECT("connect"), DISCONNECT("disconnect"), REFRESH("refresh"), MONITOR("monitor"), SDP("sdp"),
-    RFCOMM_PROBE("rfcommProbe"), A3957_STATE_PROBE("a3957StateProbe");
+    RFCOMM_PROBE("rfcommProbe"), A3957_STATE_PROBE("a3957StateProbe"),
+    A3957_PASSIVE_PROBE("a3957PassiveProbe");
 }
 internal enum class Capability(val wire: String) {
     UNKNOWN("unknown"), SUPPORTED("supported"), UNSUPPORTED("unsupported");

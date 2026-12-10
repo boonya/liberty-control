@@ -2,8 +2,9 @@
 
 The picker worked on Android 17 with firmware 3.90; it did not open a
 control socket. Keep normal Connect returning `profileUnverified`. The
-transport check sends no vendor data; the separately labeled state probe
-sends only the source-backed read request.
+transport check neither reads nor writes application data. The two
+state observation modes are separately opt-in: one sends only the
+source-backed read request; the other reads without sending any bytes.
 
 ## Optional app evidence: service UUID lookup only
 
@@ -54,8 +55,7 @@ result, establish a control session, advance Ready or change the G1 gate.
 The owner reported that the PR #7 experimental secure RFCOMM socket for
 the UUID above opened and closed successfully on Android 17 / Liberty 5
 firmware 3.90. This is a transport-only observation, not an official-app
-SDP/channel mapping or a protocol result. **Valid A3957 state on hardware:
-not yet tested by this probe.**
+SDP/channel mapping or a protocol result.
 
 ## Optional app evidence: experimental read-only A3957 state probe
 
@@ -78,6 +78,33 @@ service or state traffic is absent. No raw frames, identifiers or
 decoded status fields are surfaced, logged or persisted. Record only the
 outcome and environment. Normal Connect, the verified profile and Ready
 remain unchanged.
+
+### Observed state evidence
+
+The owner reported a valid A3957 state observation using the PR #8
+single-request probe (merged at `98fedd9`) on Android 17 / Liberty 5
+firmware 3.90. This establishes that a parser-valid A3957 state frame
+was observed on the experimental service, not that `RequestState`
+caused it or that this is the official app's service. Passive mode has
+not yet been tested on hardware.
+
+### Optional passive comparison (no request)
+
+With the official app closed, select the same bonded Liberty 5 and first
+tap **Запустити пасивне спостереження стану A3957**. The app opens its
+own fresh secure RFCOMM socket for the exact UUID above, reads with the
+same parser and sends no application bytes. This still opens a Bluetooth
+connection; it is not passive radio monitoring. The same 10-second
+deadline, close/cancellation rules and serialization apply. Wait for the
+attempt to finish before separately running the single-request action
+on another fresh socket; neither mode starts the other automatically.
+
+- A valid passive observation shows that a valid state frame can arrive
+  on this connection without a request from the probe. It does not show
+  what caused the PR #8 frame or how often unsolicited state occurs.
+- A passive timeout or any other negative result is inconclusive, even
+  if the separate single-request run succeeds. Record only the mode,
+  outcome and environment; neither mode changes the G1 gate or Ready.
 
 ## Why the experiment does not validate G1
 

@@ -93,11 +93,13 @@ internal class A3957StatusReader(
 }
 
 /** Single experimental observation. The inbound opcode is shared with unsolicited state. */
-internal fun observeA3957State(channel: RfcommChannel, checkActive: () -> Unit) {
+internal fun observeA3957State(channel: RfcommChannel, sendRequest: Boolean, checkActive: () -> Unit) {
     val decoder = InboundFrames()
     val chunk = ByteArray(512)
-    checkActive()
-    channel.write(stateRequest())
+    if (sendRequest) {
+        checkActive()
+        channel.write(stateRequest())
+    }
     while (true) {
         checkActive()
         val count = channel.read(chunk)
