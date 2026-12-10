@@ -16,7 +16,7 @@ function openPicker() {
   fireEvent.press(screen.getByRole('button', { name: 'Вибрати навушники' }));
 }
 
-test('opens the empty picker and returns via its Back button', () => {
+test('opens the unavailable picker and returns via its Back button', () => {
   render(<App />);
   expect(
     screen.getByRole('header', { name: 'Навушники не вибрано' }),
@@ -25,6 +25,7 @@ test('opens the empty picker and returns via its Back button', () => {
   openPicker();
   expect(screen.getByRole('header', { name: 'Вибір навушників' })).toBeTruthy();
   expect(screen.queryByText('Навушники не вибрано')).toBeNull();
+  expect(screen.getByText('Керування через Bluetooth поки недоступне.')).toBeTruthy();
   expect(screen.getAllByRole('button')).toHaveLength(1);
 
   fireEvent.press(screen.getByRole('button', { name: 'Назад' }));

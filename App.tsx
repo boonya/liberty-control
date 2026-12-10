@@ -2,30 +2,270 @@ import React, { useEffect, useState } from 'react';
 import {
   BackHandler,
   Pressable,
+  ScrollView,
   StatusBar,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import type {
+  BatteryReading,
+  Candidate,
+  ErrorCode,
+  Liberty5UiPort,
+  Snapshot,
+} from './liberty5Bridge';
+import { isReady, useLiberty5 } from './useLiberty5';
 
 type Screen = 'home' | 'picker';
+const unknown = 'Невідомо';
 
-function Action({ label, onPress }: { label: string; onPress: () => void }) {
+const errorMessage: Record<ErrorCode, string> = {
+  permissionDenied: 'Дозвіл Bluetooth відхилено.',
+  permissionBlocked: 'Дозвіл Bluetooth заблоковано.',
+  adapterUnavailable: 'Bluetooth недоступний.',
+  adapterOff: 'Bluetooth вимкнено.',
+  candidateNotFound: 'Навушники більше не знайдено серед сполучених пристроїв.',
+  busy: 'Інша операція ще триває.',
+  notReady: 'З’єднання для керування ще не готове.',
+  timeout: 'Час очікування з’єднання або відповіді минув.',
+  cancelled: 'Операцію скасовано.',
+  transportLost: 'З’єднання для керування втрачено.',
+  transportFailure: 'Не вдалося встановити з’єднання для керування.',
+  profileUnverified: 'Профіль A3957 не підтверджено.',
+  incompatibleProfile: 'Пристрій не сумісний із профілем A3957.',
+  invalidResponse: 'Навушники повернули некоректну відповідь.',
+  internal: 'Не вдалося виконати операцію.',
+};
+
+function Action({
+  label,
+  onPress,
+  disabled = false,
+  selected,
+}: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  selected?: boolean;
+}) {
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityState={{ disabled, selected }}
+      disabled={disabled}
       onPress={onPress}
       android_ripple={{ color: '#4338ca' }}
-      style={styles.button}
+      style={[styles.button, disabled && styles.buttonDisabled]}
     >
       <Text style={styles.buttonLabel}>{label}</Text>
     </Pressable>
   );
 }
 
-function Screens() {
+function Reading({ label, value }: { label: string; value: string }) {
+  return <Text style={styles.text}>{`${label}: ${value}`}</Text>;
+}
+
+function batteryLabel(reading: BatteryReading | null | undefined) {
+  if (!reading) {
+    return unknown;
+  }
+  return reading.scale === 'percent'
+    ? `${reading.value}%`
+    : `${reading.value} / ${reading.max} (поділки)`;
+}
+
+function Observations({ snapshot }: { snapshot: Snapshot }) {
+  const battery = snapshot.battery?.value;
+  const ambient = snapshot.ambient?.value;
+  const { multipoint } = snapshot;
+  const hosts = multipoint.hosts?.value;
+  let multipointStatus =
+    multipoint.capability === 'unsupported' ? 'Не підтримується' : unknown;
+  if (multipoint.enabled !== null) {
+    multipointStatus = multipoint.enabled.value ? 'Увімкнено' : 'Вимкнено';
+  }
+  let hostsStatus =
+    multipoint.hostsCapability === 'unsupported' ? 'Не підтримуються' : unknown;
+  const ambientLabels = {
+    normal: 'Звичайний',
+    anc: 'ANC',
+    transparency: 'Прозорість',
+  };
+  if (hosts) {
+    hostsStatus = hosts.length
+      ? hosts.map(host => host.label ?? unknown).join(', ')
+      : 'Немає';
+  }
+  return (
+    <View style={styles.readings}>
+      <Reading label="Лівий навушник" value={batteryLabel(battery?.left)} />
+      <Reading label="Правий навушник" value={batteryLabel(battery?.right)} />
+      <Reading label="Футляр" value={batteryLabel(battery?.case)} />
+      <Reading
+        label="Режим звуку"
+        value={ambient ? ambientLabels[ambient] : unknown}
+      />
+      <Reading label="Multipoint" value={multipointStatus} />
+      <Reading label="Пристрої Multipoint" value={hostsStatus} />
+    </View>
+  );
+}
+
+function Picker({
+  consumer,
+  port,
+  selected,
+  onSelect,
+}: {
+  consumer: ReturnType<typeof useLiberty5>;
+  port: Liberty5UiPort | undefined;
+  selected: Candidate | null;
+  onSelect: (candidate: Candidate) => void;
+}) {
+  const { state, access, reload, connect } = consumer;
+  const { snapshot, list, accessBusy } = state;
+  if (!port) {
+    return (
+      <Text style={styles.text}>Керування через Bluetooth поки недоступне.</Text>
+    );
+  }
+  if (state.uiError === 'snapshot') {
+    return (
+      <>
+        <Text style={styles.text}>Не вдалося перевірити стан Bluetooth.</Text>
+        <Action label="Повторити перевірку" onPress={reload} />
+      </>
+    );
+  }
+  if (!snapshot) {
+    return <Text style={styles.text}>Перевіряємо стан Bluetooth…</Text>;
+  }
+  const { adapter, permission } = snapshot.bluetooth;
+  if (adapter === 'unavailable') {
+    return <Text style={styles.text}>{errorMessage.adapterUnavailable}</Text>;
+  }
+  if (permission === 'blocked') {
+    return (
+      <>
+        <Text style={styles.text}>{errorMessage.permissionBlocked}</Text>
+        <Action
+          label="Налаштування застосунку"
+          onPress={() => access('settings')}
+          disabled={accessBusy}
+        />
+      </>
+    );
+  }
+  if (permission !== 'granted') {
+    return (
+      <>
+        <Text style={styles.text}>
+          {permission === 'denied'
+            ? errorMessage.permissionDenied
+            : 'Потрібен дозвіл Bluetooth для перегляду сполучених пристроїв.'}
+        </Text>
+        <Action
+          label={permission === 'denied' ? 'Повторити запит дозволу' : 'Надати дозвіл Bluetooth'}
+          onPress={() => access('permission')}
+          disabled={accessBusy}
+        />
+      </>
+    );
+  }
+
+  const bluetoothSettings = (
+    <Action
+      label="Налаштування Bluetooth"
+      onPress={() => access('bluetooth')}
+      disabled={accessBusy}
+    />
+  );
+  if (adapter === 'off') {
+    return (
+      <>
+        <Text style={styles.text}>{errorMessage.adapterOff}</Text>
+        {bluetoothSettings}
+      </>
+    );
+  }
+  if (adapter !== 'on') {
+    return (
+      <>
+        <Text style={styles.text}>Стан Bluetooth невідомий.</Text>
+        <Action label="Повторити перевірку" onPress={reload} />
+      </>
+    );
+  }
+  if (list.kind === 'error') {
+    return (
+      <>
+        <Text style={styles.text}>{errorMessage[list.error.code]}</Text>
+        <Action label="Повторити завантаження" onPress={reload} />
+      </>
+    );
+  }
+  if (list.kind !== 'loaded') {
+    return <Text style={styles.text}>Завантажуємо сполучені пристрої…</Text>;
+  }
+  if (!list.candidates.length) {
+    return (
+      <>
+        <Text style={styles.text}>Немає сполучених пристроїв.</Text>
+        {bluetoothSettings}
+      </>
+    );
+  }
+  const selection = list.candidates.find(item => item.id === selected?.id);
+  const channelWorking =
+    snapshot.channel.phase === 'connecting' ||
+    snapshot.channel.phase === 'validating' ||
+    snapshot.channel.phase === 'disconnecting';
+  const actionsDisabled = channelWorking || state.pending !== null || accessBusy;
+  const retry =
+    snapshot.channel.error?.operation === 'connect' ||
+    state.commandError?.operation === 'connect';
+  return (
+    <>
+      <Text style={styles.text}>Сполучені пристрої</Text>
+      {list.candidates.map(item => (
+        <Action
+          key={item.id}
+          label={item.label}
+          selected={item.id === selected?.id}
+          onPress={() => onSelect(item)}
+          disabled={actionsDisabled}
+        />
+      ))}
+      {selection && (
+        <Action
+          label={retry ? 'Спробувати підключитися ще раз' : 'Підключити'}
+          onPress={() => connect(selection.id)}
+          disabled={
+            actionsDisabled ||
+            (isReady(snapshot) && snapshot.channel.candidateId === selection.id)
+          }
+        />
+      )}
+    </>
+  );
+}
+
+function Screens({ port }: { port?: Liberty5UiPort }) {
   const [screen, setScreen] = useState<Screen>('home');
+  const [selection, setSelection] = useState<{
+    candidate: Candidate;
+    epoch: string;
+    port: Liberty5UiPort;
+  } | null>(null);
+  const consumer = useLiberty5(port, screen === 'picker');
+  const { snapshot, commandError, pending, list, uiError } = consumer.state;
+  const selected =
+    selection?.port === port && selection?.epoch === snapshot?.ownerEpoch
+      ? selection?.candidate ?? null
+      : null;
 
   useEffect(() => {
     if (screen !== 'picker') {
@@ -41,37 +281,101 @@ function Screens() {
     return () => subscription.remove();
   }, [screen]);
 
+  const ready = snapshot !== null && isReady(snapshot);
+  const activeId = snapshot?.channel.candidateId;
+  const listedDevice =
+    list.kind === 'loaded'
+      ? list.candidates.find(item => item.id === activeId)
+      : undefined;
+  const activeLabel =
+    listedDevice?.label ?? (selected?.id === activeId ? selected?.label : undefined);
+  const phase = snapshot?.channel.phase;
+  const progressLabels = {
+    connecting: 'Підключення…',
+    validating: 'Перевірка профілю…',
+    disconnecting: 'Відключення…',
+    ready: null,
+    idle: pending === 'connect' ? 'Очікуємо початку підключення…' : null,
+  };
+  const progress = phase ? progressLabels[phase] : null;
+  const error = commandError ?? snapshot?.channel.error;
+  const canDisconnect =
+    snapshot?.bluetooth.permission === 'granted' &&
+    snapshot.bluetooth.adapter === 'on' &&
+    (ready ||
+      phase === 'connecting' ||
+      phase === 'validating' ||
+      pending === 'connect');
+  const homeTitle = selected || activeId ? 'Керування навушниками' : 'Навушники не вибрано';
+
   return (
     <SafeAreaView style={styles.safeArea}>
-      <View style={styles.content}>
-        {screen === 'home' ? (
+      <ScrollView contentContainerStyle={styles.content}>
+        <Text accessibilityRole="header" style={styles.title}>
+          {screen === 'picker' ? 'Вибір навушників' : homeTitle}
+        </Text>
+        {activeLabel !== undefined && <Text style={styles.text}>{activeLabel}</Text>}
+        {progress && (
+          <Text style={styles.text} accessibilityLiveRegion="polite">
+            {progress}
+          </Text>
+        )}
+        {error && (
+          <Text style={styles.text} accessibilityLiveRegion="polite">
+            {errorMessage[error.code]}
+          </Text>
+        )}
+        {ready && snapshot && (
           <>
-            <Text accessibilityRole="header" style={styles.title}>
-              Навушники не вибрано
-            </Text>
+            <Text style={styles.text}>Керування підключено (A3957)</Text>
+            <Observations snapshot={snapshot} />
             <Action
-              label="Вибрати навушники"
-              onPress={() => setScreen('picker')}
+              label="Оновити стан"
+              onPress={consumer.refresh}
+              disabled={pending !== null}
             />
           </>
+        )}
+        {canDisconnect && (
+          <Action
+            label="Відключити керування"
+            onPress={consumer.disconnect}
+            disabled={pending === 'disconnect'}
+          />
+        )}
+        {screen === 'home' ? (
+          <Action label="Вибрати навушники" onPress={() => setScreen('picker')} />
         ) : (
           <>
-            <Text accessibilityRole="header" style={styles.title}>
-              Вибір навушників
-            </Text>
+            <Picker
+              consumer={consumer}
+              port={port}
+              selected={selected}
+              onSelect={candidate => {
+                if (port && snapshot) {
+                  setSelection({ port, epoch: snapshot.ownerEpoch, candidate });
+                }
+              }}
+            />
+            {uiError === 'settings' && (
+              <Text style={styles.text}>Не вдалося відкрити налаштування.</Text>
+            )}
+            {uiError === 'permission' && (
+              <Text style={styles.text}>Не вдалося запитати дозвіл Bluetooth.</Text>
+            )}
             <Action label="Назад" onPress={() => setScreen('home')} />
           </>
         )}
-      </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
-export default function App() {
+export default function App({ port }: { port?: Liberty5UiPort }) {
   return (
     <SafeAreaProvider>
       <StatusBar barStyle="dark-content" />
-      <Screens />
+      <Screens port={port} />
     </SafeAreaProvider>
   );
 }
@@ -82,17 +386,25 @@ const styles = StyleSheet.create({
     backgroundColor: '#f8fafc',
   },
   content: {
-    flex: 1,
+    flexGrow: 1,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 24,
-    gap: 24,
+    gap: 16,
   },
   title: {
     color: '#0f172a',
     fontSize: 26,
     fontWeight: '700',
     textAlign: 'center',
+  },
+  text: {
+    color: '#0f172a',
+    fontSize: 16,
+    textAlign: 'center',
+  },
+  readings: {
+    gap: 4,
   },
   button: {
     minHeight: 48,
@@ -102,6 +414,9 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: '#3730a3',
     overflow: 'hidden',
+  },
+  buttonDisabled: {
+    backgroundColor: '#475569',
   },
   buttonLabel: {
     color: '#ffffff',
