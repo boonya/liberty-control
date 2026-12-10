@@ -70,7 +70,7 @@ internal class AndroidClassicBluetooth(context: Context) : ClassicBluetooth {
     }
 
     private inner class AndroidBondedDevice(
-        private val device: BluetoothDevice,
+        val device: BluetoothDevice,
         override val nativeKey: String,
         override val label: String?,
     ) : BondedDevice {
@@ -84,6 +84,11 @@ internal class AndroidClassicBluetooth(context: Context) : ClassicBluetooth {
             requireConnectPermission()
             return AndroidRfcommSocket(device.createRfcommSocketToServiceRecord(serviceUuid))
         }
+    }
+
+    companion object {
+        fun platformDevice(candidate: BondedDevice): BluetoothDevice? =
+            (candidate as? AndroidBondedDevice)?.device
     }
 
     private inner class AndroidRfcommSocket(private val socket: BluetoothSocket) : RfcommSocket {

@@ -7,6 +7,7 @@ import type {
   CandidateId,
   Liberty5UiPort,
   Result,
+  SdpEvidence,
   Snapshot,
 } from '../liberty5Bridge';
 
@@ -329,4 +330,56 @@ test('new owner retires the old epoch and ignores late read, list and events', a
   expect(screen.queryByText('Керування підключено (A3957)')).toBeNull();
   unmount();
   expect(fake.listenerCount()).toBe(0);
+});
+
+test('SDP lookup is explicit and labels cached, observed and unverified evidence separately', async () => {
+  const fake = fakePort();
+  const response = deferred<Result<SdpEvidence>>();
+  const lookupSdpServices = jest.fn((_id: CandidateId) => response.promise);
+  const label = 'Перевірити UUID сервісів (SDP)';
+  const cached = '0000110b-0000-1000-8000-00805f9b34fb';
+  const observed = '0000110e-0000-1000-8000-00805f9b34fb';
+
+  render(<App port={{ ...fake.port, lookupSdpServices }} />);
+  await act(async () => openPicker());
+  expect(screen.queryByRole('button', { name: label })).toBeNull();
+  await selectCandidate();
+  expect(lookupSdpServices).not.toHaveBeenCalled();
+  press(label);
+  expect(button(label)).toBeDisabled();
+  expect(lookupSdpServices).toHaveBeenCalledTimes(1);
+  expect(lookupSdpServices).toHaveBeenCalledWith(candidate.id);
+  await act(async () => response.resolve({
+    ok: true,
+    value: { cachedUuids: [cached], observedUuids: [observed], channelMapping: 'unverified' },
+  }));
+  expect(screen.getByText('Кеш Android до запиту')).toBeTruthy();
+  expect(screen.getByText(cached)).toBeTruthy();
+  expect(screen.getByText('UUID від Android після запиту (можуть бути з кешу)')).toBeTruthy();
+  expect(screen.getByText(observed)).toBeTruthy();
+  expect(screen.getByText('Відповідність UUID каналу RFCOMM не підтверджено.')).toBeTruthy();
+  expect(fake.port.bridge.connect).not.toHaveBeenCalled();
+  expect(fake.port.bridge.refresh).not.toHaveBeenCalled();
+});
+
+test('SDP timeout allows retry; switching devices clears the previous evidence', async () => {
+  const fake = fakePort();
+  const other = { id: 'opaque-other' as CandidateId, label: 'Інші навушники' };
+  fake.setCandidates([candidate, other]);
+  const lookupSdpServices = jest.fn(async (_id: CandidateId): Promise<Result<SdpEvidence>> => ({
+    ok: false, error: { code: 'timeout', operation: 'sdp' },
+  }));
+  const label = 'Перевірити UUID сервісів (SDP)';
+  render(<App port={{ ...fake.port, lookupSdpServices }} />);
+  await act(async () => openPicker());
+  await selectCandidate();
+  await act(async () => press(label));
+  const timeout = 'Android не надав список UUID за 15 секунд.';
+  expect(screen.getByText(timeout)).toBeTruthy();
+  expect(button(label)).toBeEnabled();
+  press(other.label);
+  expect(screen.queryByText(timeout)).toBeNull();
+  expect(lookupSdpServices).toHaveBeenCalledTimes(1);
+  await act(async () => press(label));
+  expect(lookupSdpServices).toHaveBeenLastCalledWith(other.id);
 });
