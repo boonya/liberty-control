@@ -76,6 +76,8 @@ bridge delivery, real-device profile acceptance, or protocol correlation.
    refresh. Test with user-driven status changes and unsolicited/late
    same-command state updates. A guessed/fallback UUID, first valid-looking
    frame, quiet period, or drain-and-retry does not establish correlation.
+   Follow the [G1 evidence runbook](liberty5-g1-evidence.md) to collect and
+   review the evidence locally before writing any diagnostic transport code.
    If a read cannot be discriminated, keep production gated and find a
    separately substantiated read exchange. Do not retain or publish raw
    frames, addresses, serials or host IDs in the evidence report.
