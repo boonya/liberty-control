@@ -3,6 +3,7 @@ package com.liberty5control.integration
 import com.liberty5control.bluetooth.AdapterAccess
 import com.liberty5control.bluetooth.BluetoothAccess
 import com.liberty5control.bluetooth.BondedCandidate
+import com.liberty5control.bluetooth.BondedDevice
 import com.liberty5control.bluetooth.BondedDevices
 import com.liberty5control.bluetooth.CandidateId
 import com.liberty5control.protocol.A3957Status
@@ -122,6 +123,18 @@ internal class Liberty5Owner(
             }
         }
     }
+
+    /** Use the picker directory without changing the owner snapshot or remembered device. */
+    fun resolveSdpCandidate(id: CandidateId, reply: (ResultDto<BondedDevice>) -> Unit) =
+        reducer.execute {
+            val version = accessVersion
+            worker(access, { devices.resolve(id) }) { result ->
+                reply(if (version != accessVersion) failed("cancelled", Operation.SDP) else result.fold(
+                    onSuccess = { ResultDto.Ok(it) },
+                    onFailure = { failed(failureCode(it), Operation.SDP) },
+                ))
+            }
+        }
 
     fun rememberedSelection(reply: (RememberedSelection) -> Unit) = reducer.execute {
         reply(RememberedSelection(state.ownerEpoch, state.generation, remembered))

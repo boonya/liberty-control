@@ -27,6 +27,7 @@ internal class Liberty5Module(
     private val context: ReactApplicationContext,
     private val owner: Liberty5Owner,
 ) : ReactContextBaseJavaModule(context) {
+    private val sdp = AndroidSdpDiagnostic(context.applicationContext, owner)
     private var detach: (() -> Unit)? = null
 
     override fun getName() = "Liberty5Control"
@@ -41,6 +42,7 @@ internal class Liberty5Module(
     }
 
     override fun invalidate() {
+        sdp.dispose()
         detach?.invoke()
         detach = null
         super.invalidate()
@@ -68,6 +70,17 @@ internal class Liberty5Module(
     @ReactMethod fun connect(id: String, promise: Promise) =
         owner.connect(CandidateId(id)) { promise.resolve(it.toWire(Snapshot::toWire)) }
 
+    @ReactMethod fun lookupSdpServices(id: String, promise: Promise) =
+        sdp.lookup(CandidateId(id)) { result ->
+            promise.resolve(result.toWire { evidence ->
+                map {
+                    putArray("cachedUuids", evidence.cachedUuids?.toWire())
+                    putArray("observedUuids", evidence.observedUuids?.toWire())
+                    putString("channelMapping", "unverified")
+                }
+            })
+        }
+
     @ReactMethod fun disconnectControl(promise: Promise) =
         owner.disconnect { promise.resolve(it.toWire(Snapshot::toWire)) }
 
@@ -93,6 +106,9 @@ internal class Liberty5Module(
     }
 }
 
+private fun List<String>.toWire() = Arguments.createArray().apply {
+    for (uuid in this@toWire) pushString(uuid)
+}
 private inline fun map(fill: WritableMap.() -> Unit): WritableMap = Arguments.createMap().apply(fill)
 private fun WritableMap.integer(key: String, value: Long) {
     require(value in 0..9_007_199_254_740_991L)

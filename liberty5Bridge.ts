@@ -28,7 +28,7 @@ export type ErrorCode =
   | 'internal';
 export type BridgeError = {
   code: ErrorCode;
-  operation: 'list' | 'connect' | 'disconnect' | 'refresh' | 'monitor';
+  operation: 'list' | 'connect' | 'disconnect' | 'refresh' | 'monitor' | 'sdp';
 };
 export type Observed<T> = { value: T; observedAtMs: number };
 export type BatteryReading =
@@ -78,6 +78,12 @@ export type Liberty5Bridge = {
   refresh(): Promise<Result<Snapshot>>;
 };
 
+export type SdpEvidence = {
+  cachedUuids: string[] | null;
+  observedUuids: string[] | null;
+  channelMapping: 'unverified';
+};
+
 // UI-only companion to the bridge contract, scoped to the current bonded list.
 export type RememberedSelection = {
   ownerEpoch: string;
@@ -89,6 +95,7 @@ export type RememberedSelection = {
 // after request completion, the bridge must expose the updated access state.
 export type Liberty5UiPort = {
   bridge: Liberty5Bridge;
+  lookupSdpServices?(id: CandidateId): Promise<Result<SdpEvidence>>;
   getRememberedSelection?(): Promise<RememberedSelection>;
   requestBluetoothPermission(): Promise<void>;
   openAppSettings(): Promise<void>;

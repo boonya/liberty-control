@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BackHandler,
   Pressable,
@@ -12,8 +12,11 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import type {
   BatteryReading,
   Candidate,
+  CandidateId,
   ErrorCode,
   Liberty5UiPort,
+  Result,
+  SdpEvidence,
   Snapshot,
 } from './liberty5Bridge';
 import { nativeLiberty5Port } from './nativeLiberty5';
@@ -112,6 +115,77 @@ function Observations({ snapshot }: { snapshot: Snapshot }) {
       <Reading label="Multipoint" value={multipointStatus} />
       <Reading label="Пристрої Multipoint" value={hostsStatus} />
     </View>
+  );
+}
+
+function SdpDiagnostic({
+  id,
+  lookup,
+  disabled,
+}: {
+  id: CandidateId;
+  lookup: NonNullable<Liberty5UiPort['lookupSdpServices']>;
+  disabled: boolean;
+}) {
+  const running = useRef(false);
+  const [state, setState] = useState<Result<SdpEvidence> | 'running' | null>(null);
+  async function run() {
+    if (disabled || running.current) {
+      return;
+    }
+    running.current = true;
+    setState('running');
+    try {
+      setState(await lookup(id));
+    } catch {
+      setState({ ok: false, error: { code: 'internal', operation: 'sdp' } });
+    } finally {
+      running.current = false;
+    }
+  }
+
+  function showUuids(label: string, uuids: string[] | null) {
+    return (
+      <View>
+        <Text style={styles.text}>{label}</Text>
+        {uuids?.map(uuid => (
+          <Text key={uuid} style={styles.text} selectable>{uuid}</Text>
+        ))}
+        {!uuids?.length && (
+          <Text style={styles.text}>{uuids ? 'Список порожній.' : 'Список недоступний.'}</Text>
+        )}
+      </View>
+    );
+  }
+
+  return (
+    <>
+      <Action
+        label="Перевірити UUID сервісів (SDP)"
+        onPress={run}
+        disabled={disabled || state === 'running'}
+      />
+      {state === 'running' && (
+        <Text style={styles.text} accessibilityLiveRegion="polite">
+          Очікуємо список UUID від Android…
+        </Text>
+      )}
+      {state && state !== 'running' && (state.ok ? (
+        <View style={styles.readings} accessibilityLiveRegion="polite">
+          {showUuids('Кеш Android до запиту', state.value.cachedUuids)}
+          {showUuids('UUID від Android після запиту (можуть бути з кешу)', state.value.observedUuids)}
+          <Text style={styles.text}>Відповідність UUID каналу RFCOMM не підтверджено.</Text>
+        </View>
+      ) : (
+        <Text style={styles.text} accessibilityLiveRegion="polite">
+          {state.error.code === 'timeout'
+            ? 'Android не надав список UUID за 15 секунд.'
+            : state.error.code === 'transportFailure'
+              ? 'Android не зміг запустити пошук UUID.'
+              : errorMessage[state.error.code]}
+        </Text>
+      ))}
+    </>
   );
 }
 
@@ -240,6 +314,14 @@ function Picker({
           disabled={actionsDisabled}
         />
       ))}
+      {selection && port.lookupSdpServices && (
+        <SdpDiagnostic
+          key={selection.id}
+          id={selection.id}
+          lookup={port.lookupSdpServices}
+          disabled={actionsDisabled}
+        />
+      )}
       {selection && (
         <Action
           label={retry ? 'Спробувати підключитися ще раз' : 'Підключити'}

@@ -2,9 +2,32 @@
 
 The picker worked on Android 17 with firmware 3.90; it did not open a
 control socket. Keep Connect returning `profileUnverified`. This runbook
-does not add an app probe or ask the operator to transmit test packets.
+does not authorize an RFCOMM probe or ask the operator to transmit test packets.
 
-## Why no probe yet
+## Optional app evidence: service UUID lookup only
+
+In Liberty 5 Control, open **Вибрати навушники**, select the already-bonded
+headset, then tap **Перевірити UUID сервісів (SDP)**. Do not tap Connect as
+part of this check. The app allows one lookup at a time and waits up to
+15 seconds for the selected device's Android UUID broadcast; the app's timeout
+does not cancel the underlying system operation. It displays the cache read
+before the request separately from the UUIDs Android broadcasts afterward.
+Missing data, an empty list, or a timeout is not proof that the headset has
+no services. Results stay in the picker UI and are not logged or persisted
+by the app.
+
+The public [`fetchUuidsWithSdp()` API][android-sdp] leaves transport selection
+to Android; forcing Classic is not available through that public API. The
+system may initiate a Bluetooth link for service discovery, return cached
+UUIDs, or deliver a broadcast from other outstanding work for the same
+device. The broadcast has no per-request ID or freshness guarantee. It
+provides no SDP Protocol Descriptor List, RFCOMM server channel or DLCI.
+Do not infer a Classic endpoint or select a service to probe from this list.
+The app does not open a control socket, send vendor packets or advance Ready.
+G1 stays open until the independent evidence below is reviewed. Close Liberty 5
+Control before taking the official-app trace; keep the two observations separate.
+
+## Why no RFCOMM probe yet
 
 At the [pinned OpenSCQ30 revision][pin], `common/device.rs` chooses a
 discovered UUID by a vendor mask or falls back to generic SPP. Neither
@@ -68,7 +91,7 @@ for the candidate framing, model discriminator and parser limitations.
   identifier. Note observed link authentication/encryption separately:
   it does not by itself prove use of Android's secure socket API. If
   SDP was cached or absent, mark the mapping unresolved; obtain a fresh
-  SDP result on the bonded device and correlate it to the observed
+  on-air SDP record on the bonded device and correlate it to the observed
   channel before reviewing any probe. Do not try a UUID to fill the gap.
 - Reassemble the ordered RFCOMM data stream separately in each direction
   (HCI fragments and RFCOMM chunks are not vendor-frame boundaries).
@@ -111,3 +134,5 @@ screenshots, MAC addresses, serials, socket handles or host IDs.
   separate review and hardware acceptance.
 
 [pin]: https://github.com/Oppzippy/OpenSCQ30/tree/282fc22521a97f78f12f15e9a403dc27e09214c0
+
+[android-sdp]: https://developer.android.com/reference/android/bluetooth/BluetoothDevice#fetchUuidsWithSdp()
