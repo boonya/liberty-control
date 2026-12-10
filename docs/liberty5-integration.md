@@ -1,6 +1,6 @@
 # INT-01 · Android integration and hardware acceptance
 
-**Production control is fail-closed. G1 hardware acceptance is pending.**
+**Production control is fail-closed. The G1 read-only hardware smoke test passed within the scope below.**
 The app lists already-bonded devices; it does not scan, pair, connect audio
 or send settings mutations. The production Connect bridge still returns
 `profileUnverified` before socket creation. The separate opt-in experiments
@@ -64,8 +64,9 @@ bridge delivery, real-device profile acceptance, or protocol correlation.
 The Android picker now exposes an explicit experimental live read-only action.
 Its `readOnlyObserved` phase publishes parsed current-session status without
 setting the validated profile, persisting selection or state, or opening the
-refresh gate. Production Connect remains gated. The owner must use the
-signed Actions APK to verify battery scale/slots, ambient mode and Multipoint
-where observable, plus cancellation, Bluetooth loss, and reconnect. See the
-runbook for field acceptance and the independent correlation and mutation
-gates. G1 read-only hardware acceptance is pending.
+refresh gate. Production Connect remains gated. On Android 17 / firmware 3.90, the
+owner confirmed that the experimental view showed status and cleared its
+fields on Disconnect. See the [G1 evidence runbook](liberty5-g1-evidence.md)
+for the displayed values and outstanding field cross-checks, later
+updates, Bluetooth-off and reconnect checks. This result does not open
+the correlated refresh or [mutation](liberty5-mode01.md) gate.

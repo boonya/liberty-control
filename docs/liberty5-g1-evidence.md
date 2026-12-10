@@ -107,7 +107,20 @@ on another fresh socket; neither mode starts the other automatically.
   if the separate single-request run succeeds. Record only the mode,
   outcome and environment; neither mode changes the G1 gate or Ready.
 
-## G1 split: experimental live read-only acceptance (pending owner test)
+## G1 split: experimental live read-only acceptance
+
+**Owner-confirmed hardware smoke test (Android 17, Liberty 5 firmware
+3.90):** The experimental view displayed left **8/9**, right **9/9**,
+case **9/9**, ambient mode **Normal**, and **Multipoint on**. The host
+list was **unknown**. The owner confirmed the fields disappeared after
+tapping **Disconnect**. Exact Android build and tested APK commit/run
+were not supplied with this report.
+
+These are displayed values, not independently cross-checked readings.
+This confirms only live read-only display and explicit Disconnect
+clearing. Correlated refresh, later unsolicited updates, field accuracy,
+Bluetooth-off handling, reconnect, effects on bonding or OS audio, and
+settings writes were not verified in this report.
 
 With the official app closed, select your already-bonded Liberty 5 and tap
 **Підключити лише для читання (експериментально)**. This is separate from
@@ -130,16 +143,16 @@ produces a later valid frame, check that the view tracks it. Silence
 does not establish that observation is broken or that notifications
 are unavailable. Verify that Disconnect clears the fields and leaves
 bonding and OS audio alone; repeat with Bluetooth off, then check explicit
-reconnect with no stale values. No frames, identifiers or observations
-are persisted or logged. Keep G1 read-only acceptance pending until
-the owner verifies the signed APK and reports sanitized results.
+reconnect with no stale values. The app does not persist or log frames, identifiers or observations.
+Record outstanding checks separately from the smoke test above.
 
 The **correlated refresh / production Ready gate** remains separate:
 require independently reviewed official service mapping and a reliable
 reply discriminator across initial and repeated reads. The **mutation
 gate** is separate and remains closed: require verified command semantics,
 targeting, failure/acknowledgment behavior, and owner-approved controlled
-hardware acceptance before implementing any settings write.
+hardware acceptance before implementing any settings write. See the
+[MODE-01 offline review](liberty5-mode01.md) for the preservation gaps.
 
 ## Why transport and observation are not proof of request causality
 
