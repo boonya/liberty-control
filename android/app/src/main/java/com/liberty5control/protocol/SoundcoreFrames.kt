@@ -5,6 +5,7 @@ private const val HEADER_SIZE = 9
 private const val MIN_FRAME_SIZE = HEADER_SIZE + 1
 internal const val MAX_FRAME_SIZE = 4096 // Local memory limit, not a wire limit.
 internal const val STATE_COMMAND = 0x0101
+internal const val MODE_UPDATE_COMMAND = 0x0601
 
 internal fun ByteArray.octet(index: Int): Int = this[index].toInt() and 0xff
 

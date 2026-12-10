@@ -9,6 +9,7 @@ import com.liberty5control.bluetooth.CandidateId
 import com.liberty5control.protocol.A3957Status
 import com.liberty5control.protocol.compareA3957Modes
 import com.liberty5control.protocol.A3957StatusReader
+import com.liberty5control.protocol.A3957Observation
 import com.liberty5control.protocol.observeA3957State
 import com.liberty5control.protocol.streamA3957State
 import com.liberty5control.protocol.ProtocolFailure
@@ -426,21 +427,26 @@ internal class Liberty5Owner(
     private fun observeLive(work: Work, active: Session) {
         fun isActive() = session === active && state.generation == active.generation
         worker(io, {
-            streamA3957State(active.channel, sendRequest = true, checkActive = {
+            streamA3957State(active.channel, sendRequest = true, includeModeUpdates = true, checkActive = {
                 // In particular, do not start a write after retirement/deadline.
                 val allowed = reducer.submit<Boolean> {
                     isActive() && (pending !== work || currentBeforeDeadline(work, active))
                 }.get()
                 if (!allowed) throw TransportFailure(TransportError.CANCELLED)
-            }) { status, modeBlock ->
+            }) { observation ->
                 devices.resolve(active.id)
                 // Apply backpressure: at most one pending frame on the reducer.
                 reducer.submit<Boolean> {
                     if (!isActive()) return@submit false
                     val first = pending === work
                     if (first && !currentBeforeDeadline(work, active)) return@submit false
-                    active.latestMode = modeBlock
-                    publish(observed(active.id, status, readOnly = true))
+                    active.latestMode = observation.modeBlock
+                    publish(when (observation) {
+                        is A3957Observation.Full -> observed(active.id, observation.status, readOnly = true)
+                        is A3957Observation.Modes -> state.copy(
+                            ambient = observation.ambient?.let { Observed(Ambient.valueOf(it.name), utcMillis()) },
+                        )
+                    })
                     if (first) finish(work, ResultDto.Ok(state))
                     true
                 }.get()

@@ -32,6 +32,8 @@ internal object Int01Tests {
         experimentalStateReadTimeout()
         liveReadOnlyObservesAndClears()
         liveModeComparisonIsOptInAndSessionBound()
+        liveModeUpdatesRequireIdentityAndPreserveUnrelatedObservations()
+        malformedLiveModeUpdatesRetireStream()
         liveReadOnlyInitialObservationIsBounded()
         syntheticValidationAndInvalidation()
         switchClosesBeforeOpening()
@@ -274,6 +276,86 @@ internal object Int01Tests {
         check(diag() == null && !run(ModeAction.CAPTURE, fresh) && other.writes.isEmpty())
     }
 
+    private fun liveModeUpdatesRequireIdentityAndPreserveUnrelatedObservations() {
+        val bt = Peer().apply { expectedUuid = diagnosticUuid }
+        val clock = AtomicInteger(100)
+        val owner = Liberty5Owner(BondedDevices(bt), MemoryStore(), null, utcMillis = { clock.incrementAndGet().toLong() })
+        val id = candidate(owner)
+        val connected = start<ResultDto<Snapshot>> { owner.connectReadOnly(id, it) }
+        val socket = bt.nextSocket()
+        socket.nextWrite()
+        // An update before the full frame must neither finish validation nor populate latest.
+        socket.reads.add(modeUpdate(2) + response())
+        val first = ok(connected.await())
+        check(first.ambient?.value == Ambient.ANC && first.battery?.value?.left == BatteryReadingDto.Steps(3, 9))
+        val client = Any()
+        fun run(action: ModeAction) =
+            waitFor<Boolean> { owner.modeDiagnostic(client, action, first.ownerEpoch, first.generation.toDouble(), it) }
+        check(run(ModeAction.CAPTURE))
+        check(run(ModeAction.COMPARE) && snapshot(owner).modeDiagnostic == ModeDiagnostic.NoNewerFrame)
+
+        val modes = CompletableFuture<Snapshot>()
+        val full = CompletableFuture<Snapshot>()
+        val last = CompletableFuture<Snapshot>()
+        val detach = owner.observe {
+            if (it.channel.phase == Phase.READ_ONLY_OBSERVED) {
+                when (it.ambient?.value) {
+                    Ambient.TRANSPARENCY -> modes.complete(it)
+                    Ambient.NORMAL -> full.complete(it)
+                    Ambient.ANC -> if (it.battery?.value?.left == BatteryReadingDto.Steps(8, 9)) last.complete(it) else Unit
+                    null -> Unit
+                }
+            }
+        }
+        val split = modeUpdate(1)
+        socket.reads.add(split.copyOfRange(0, 12))
+        socket.reads.add(split.copyOfRange(12, split.size))
+        val second = modes.await()
+        check(second.ambient!!.observedAtMs > first.ambient!!.observedAtMs)
+        check(second.battery == first.battery && second.multipoint == first.multipoint)
+        check(run(ModeAction.COMPARE))
+        check(snapshot(owner).modeDiagnostic == ModeDiagnostic.Summary(A3957ModeComparison.Compared(
+            A3957Ambient.ANC, A3957Ambient.TRANSPARENCY, emptySet(), false,
+        )))
+
+        socket.reads.add(response(left = 8, ambient = 2, multipoint = 1) + modeUpdate(0, strengths = 0x20))
+        val fullSnapshot = full.await()
+        val latest = last.await()
+        check(fullSnapshot.battery?.value?.left == BatteryReadingDto.Steps(8, 9))
+        check(fullSnapshot.multipoint.enabled?.value == true)
+        check(latest.battery == fullSnapshot.battery && latest.multipoint == fullSnapshot.multipoint)
+        check(latest.ambient!!.observedAtMs > fullSnapshot.ambient!!.observedAtMs)
+        check(run(ModeAction.COMPARE))
+        check(snapshot(owner).modeDiagnostic == ModeDiagnostic.Summary(A3957ModeComparison.Compared(
+            A3957Ambient.TRANSPARENCY, A3957Ambient.ANC, setOf(A3957ModeSetting.MANUAL_STRENGTH), false,
+        )))
+        check(socket.writes.isEmpty())
+        detach()
+        ok(waitFor(owner::disconnect))
+    }
+
+    private fun malformedLiveModeUpdatesRetireStream() {
+        val badChecksum = modeUpdate(1).also { it[it.lastIndex] = (it.last() + 1).toByte() }
+        for (frame in listOf(badChecksum, modeUpdate(1, size = 6), modeUpdate(1, size = 8))) {
+            val bt = Peer().apply { expectedUuid = diagnosticUuid }
+            val owner = Liberty5Owner(BondedDevices(bt), MemoryStore(), null)
+            val id = candidate(owner)
+            val connected = start<ResultDto<Snapshot>> { owner.connectReadOnly(id, it) }
+            val socket = bt.nextSocket()
+            socket.nextWrite()
+            socket.reads.add(response())
+            ok(connected.await())
+            val published = CompletableFuture<Unit>()
+            val detach = owner.observe { if (it.ambient?.value == Ambient.TRANSPARENCY) published.complete(Unit) }
+            socket.reads.add(frame)
+            socket.closed.waitDone()
+            val retired = snapshot(owner)
+            check(retired.channel.phase == Phase.IDLE && retired.ambient == null)
+            check(!published.isDone && socket.writes.isEmpty())
+            detach()
+        }
+    }
+
     private fun liveReadOnlyInitialObservationIsBounded() {
         for (cancel in listOf(true, false)) {
             val bt = Peer().apply { expectedUuid = diagnosticUuid }
@@ -505,6 +587,15 @@ internal object Int01Tests {
             writes.add(length)
         }
         fun nextWrite() { check(writes.poll(5, TimeUnit.SECONDS) == 10) }
+    }
+
+    private fun modeUpdate(ambient: Int, strengths: Int = 0x10, size: Int = 7): ByteArray {
+        val body = ByteArray(size).apply {
+            this[0] = ambient.toByte()
+            this[1] = strengths.toByte()
+        }
+        val data = byteArrayOf(9, -1, 0, 0, 1, 6, 1, (size + 10).toByte(), 0) + body
+        return data + data.sumOf { it.toInt() }.toByte()
     }
 
     private fun response(

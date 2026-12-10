@@ -79,13 +79,14 @@ UI. Synthetic fixtures run with the [PROTO-01 standalone JVM checks](liberty5-pr
    read-only** connection. Wait for observed status. The comparison is not available in
    the device picker before connection, the one-shot probes, or production Connect.
 2. Tap **Зберегти початковий стан** (save baseline). This opts in and uses the latest
-   validated A3957 state frame already received on that connection.
+   validated A3957 mode block already received on that connection, from a full state
+   frame or a subsequent mode update.
 3. Switch ambient mode using an earbud control. Alternatively, use the official
    Soundcore app **only if both apps can coexist without interrupting the experimental
    connection**. If Soundcore takes over the connection, start a new baseline after
    reconnecting and use the earbud controls instead. Do not compare across connections.
 4. Tap **Порівняти з останнім спостереженням** (compare with latest observation).
-   If there is no newer validated frame, the app says so; wait and try again. There is
+   If there is no newer validated mode observation, the app says so; wait and try again. There is
    no polling, new request or automatic retry. The stream retains its existing single
    RequestState at connection time; the diagnostic buttons send nothing to the earbuds.
 5. The summary shows observed selectors, names of differing modeled settings,
@@ -100,6 +101,28 @@ UI. Synthetic fixtures run with the [PROTO-01 standalone JVM checks](liberty5-pr
    of access or malformed stream data) or native module invalidation. The diagnostic
    exposes no bytes, device identifiers, or setting values other than the two mode
    labels. Report only the sanitized summary.
+
+## Mode-only stream observations
+
+The pinned `a3957/modules/sound_modes.rs` registers the v2 handler with
+A3957's `SoundModes` type. The handler in
+`common/modules/sound_modes_v2/packet_handler.rs` passes inbound `06 01`
+bodies directly to that type's parser, which reads the same seven fields
+listed above starting at body offset zero (no identity or status fields).
+The generic upstream adapter ignores trailing bytes; this reader supports
+only the exact seven-byte body and does not infer a layout for variants.
+
+The experimental live stream accepts these observations only after a
+checksum-, shape- and identity-validated full A3957 frame on that socket.
+Before identity, mode updates do not contribute observations. After identity,
+a wrong body length retires the stream like a malformed full state frame;
+the existing framing and checksum checks still apply throughout. A valid
+mode-only frame updates ambient and becomes the latest comparison sample.
+Battery and multipoint keep their previous values and observation timestamps.
+Unknown mode encodings are not defaulted: an unknown selector gives no
+ambient value and unsupported mode bytes remain inconclusive for comparison.
+One-shot probes and production status handling are unchanged. No extra
+request, notification acknowledgment or mode-setting command is sent.
 
 ## Remaining hardware gate
 
@@ -134,5 +157,13 @@ comparison or its tests; the missing evidence still blocks writes.
 ## Hardware observation
 
 The owner reported that Liberty 5 Control displayed the corresponding mode after switching modes in Soundcore (Android 17, Liberty 5 firmware 3.90). The exact transitions, whether observation required reconnecting, and whether nondefault settings survived were not reported. This verifies read-side display in the observed cases, not writes or settings preservation.
+
+
+In a subsequent MODE-01 hardware check, the owner reported **no newer
+full state frame after switching ambient mode using an earbud control**.
+This does not show whether a mode-only frame was sent: that build's
+comparison only counted full state frames. The new `06 01` path is
+verified by synthetic tests only; repeat the physical check to learn
+whether the device emits a supported update on that connection.
 
 [pin]: https://github.com/Oppzippy/OpenSCQ30/tree/282fc22521a97f78f12f15e9a403dc27e09214c0/lib/src/devices/soundcore

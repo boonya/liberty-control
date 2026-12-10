@@ -92,19 +92,28 @@ internal class A3957StatusReader(
 
 }
 
+internal sealed interface A3957Observation {
+    val modeBlock: ByteArray
+
+    data class Full(val status: A3957Status, override val modeBlock: ByteArray) : A3957Observation
+    data class Modes(val ambient: A3957Ambient?, override val modeBlock: ByteArray) : A3957Observation
+}
+
 /** Single experimental observation. The inbound opcode is shared with unsolicited state. */
 internal fun observeA3957State(channel: RfcommChannel, sendRequest: Boolean, checkActive: () -> Unit) =
-    streamA3957State(channel, sendRequest, checkActive) { _, _ -> false }
+    streamA3957State(channel, sendRequest, checkActive, includeModeUpdates = false) { false }
 
 /** One decoder per socket and at most one write. No request/reply association is inferred. */
 internal fun streamA3957State(
     channel: RfcommChannel,
     sendRequest: Boolean,
     checkActive: () -> Unit,
-    onStatus: (A3957Status, ByteArray) -> Boolean,
+    includeModeUpdates: Boolean,
+    onObservation: (A3957Observation) -> Boolean,
 ) {
     val decoder = InboundFrames()
     val chunk = ByteArray(512)
+    var identified = false
     if (sendRequest) {
         checkActive()
         channel.write(stateRequest())
@@ -114,15 +123,33 @@ internal fun streamA3957State(
         val count = channel.read(chunk)
         checkActive()
         if (count !in 1..chunk.size) invalidResponse()
-        val observations = mutableListOf<Pair<A3957Status, ByteArray>>()
+        val observations = mutableListOf<A3957Observation>()
         decoder.accept(chunk, count) { command, body ->
-            if (command == STATE_COMMAND) observations.add(decodeState(body) to body.copyOfRange(119, 126))
+            when (command) {
+                STATE_COMMAND -> {
+                    val status = decodeState(body)
+                    identified = true
+                    observations.add(A3957Observation.Full(status, body.copyOfRange(119, 126)))
+                }
+                MODE_UPDATE_COMMAND -> if (identified && includeModeUpdates) {
+                    // The pinned A3957 v2 handler decodes these seven bytes at body offset zero.
+                    if (body.size != 7) invalidResponse()
+                    observations.add(A3957Observation.Modes(decodeAmbient(body.octet(0)), body))
+                }
+            }
         }
-        for ((status, modeBlock) in observations) {
+        for (observation in observations) {
             checkActive()
-            if (!onStatus(status, modeBlock)) return
+            if (!onObservation(observation)) return
         }
     }
+}
+
+private fun decodeAmbient(selector: Int): A3957Ambient? = when (selector) {
+    0 -> A3957Ambient.ANC
+    1 -> A3957Ambient.TRANSPARENCY
+    2 -> A3957Ambient.NORMAL
+    else -> null
 }
 
 private fun decodeState(body: ByteArray): A3957Status {
@@ -135,12 +162,7 @@ private fun decodeState(body: ByteArray): A3957Status {
     val case = body.batterySteps(37)
     return A3957Status(
         battery = if (left == null && right == null && case == null) null else A3957Battery(left, right, case),
-        ambient = when (body.octet(119)) {
-            0 -> A3957Ambient.ANC
-            1 -> A3957Ambient.TRANSPARENCY
-            2 -> A3957Ambient.NORMAL
-            else -> null
-        },
+        ambient = decodeAmbient(body.octet(119)),
         multipointEnabled = when (body.octet(130)) {
             0 -> false
             1 -> true
