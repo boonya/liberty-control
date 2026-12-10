@@ -8,6 +8,7 @@ import com.liberty5control.bluetooth.BondedDevices
 import com.liberty5control.bluetooth.CandidateId
 import com.liberty5control.protocol.A3957Status
 import com.liberty5control.protocol.A3957StatusReader
+import com.liberty5control.protocol.observeA3957State
 import com.liberty5control.protocol.ProtocolFailure
 import com.liberty5control.protocol.VerifiedA3957Profile
 import com.liberty5control.transport.RfcommChannel
@@ -71,6 +72,7 @@ internal class Liberty5Owner(
         val client: Any,
         val requestId: String,
         val channel: RfcommChannel,
+        val operation: Operation,
         val reply: (ResultDto<Unit>) -> Unit,
         timeoutMs: Long,
     ) {
@@ -162,40 +164,50 @@ internal class Liberty5Owner(
     }
 
     /**
-     * Explicit experiment only: one secure socket, no protocol reader or streams.
+     * Explicit experiments only: one secure socket and no control session.
      * Keep the slot occupied until both worker and cancellation cleanup have exited.
      */
     fun probeRfcomm(client: Any, requestId: String, id: CandidateId, reply: (ResultDto<Unit>) -> Unit) =
-        reducer.execute {
-            val op = Operation.RFCOMM_PROBE
-            accessError()?.let { reply(failed(it, op)); return@execute }
-            if (diagnostic != null || state.channel.phase != Phase.IDLE || pending != null || closing > 0) {
-                reply(failed("busy", op))
-                return@execute
-            }
-            val channel = diagnosticTransport.reserve(id)
-            val work = Diagnostic(client, requestId, channel, reply, deadlines.openMs)
-            diagnostic = work
-            work.timer = reducer.schedule({ abortDiagnostic(work, "timeout") }, deadlines.openMs, TimeUnit.MILLISECONDS)
-            worker(io, {
-                try {
+        runDiagnostic(client, requestId, id, Operation.RFCOMM_PROBE, reply)
+
+    fun probeA3957State(client: Any, requestId: String, id: CandidateId, reply: (ResultDto<Unit>) -> Unit) =
+        runDiagnostic(client, requestId, id, Operation.A3957_STATE_PROBE, reply)
+
+    private fun runDiagnostic(
+        client: Any, requestId: String, id: CandidateId, op: Operation, reply: (ResultDto<Unit>) -> Unit,
+    ) = reducer.execute {
+        accessError()?.let { reply(failed(it, op)); return@execute }
+        if (diagnostic != null || state.channel.phase != Phase.IDLE || pending != null || closing > 0) {
+            reply(failed("busy", op))
+            return@execute
+        }
+        val channel = diagnosticTransport.reserve(id)
+        val work = Diagnostic(client, requestId, channel, op, reply, deadlines.openMs)
+        diagnostic = work
+        work.timer = reducer.schedule({ abortDiagnostic(work, "timeout") }, deadlines.openMs, TimeUnit.MILLISECONDS)
+        worker(io, {
+            try {
+                fun checkActive() {
                     if (work.abortRequested || System.nanoTime() - work.deadline >= 0) {
                         throw TransportFailure(TransportError.CANCELLED)
                     }
-                    channel.open()
-                } finally {
-                    channel.close()
                 }
-            }) { result ->
-                work.workerDone = true
-                if (!work.replied) {
-                    val error = if (System.nanoTime() - work.deadline >= 0) "timeout"
-                        else result.exceptionOrNull()?.let(::failureCode)
-                    replyDiagnostic(work, if (error == null) ResultDto.Ok(Unit) else failed(error, op))
-                }
-                retireDiagnostic(work)
+                checkActive()
+                channel.open()
+                if (op == Operation.A3957_STATE_PROBE) observeA3957State(channel, ::checkActive)
+            } finally {
+                channel.close()
             }
+        }) { result ->
+            work.workerDone = true
+            if (!work.replied) {
+                val error = if (System.nanoTime() - work.deadline >= 0) "timeout"
+                    else result.exceptionOrNull()?.let(::failureCode)
+                replyDiagnostic(work, if (error == null) ResultDto.Ok(Unit) else failed(error, op))
+            }
+            retireDiagnostic(work)
         }
+    }
 
     fun cancelRfcommProbe(client: Any, requestId: String? = null) = reducer.execute {
         diagnostic?.takeIf { it.client === client && (requestId == null || it.requestId == requestId) }
@@ -210,7 +222,7 @@ internal class Liberty5Owner(
             work.aborting = false
             retireDiagnostic(work)
         }
-        replyDiagnostic(work, failed(code, Operation.RFCOMM_PROBE))
+        replyDiagnostic(work, failed(code, work.operation))
     }
 
     private fun replyDiagnostic(work: Diagnostic, result: ResultDto<Unit>) {

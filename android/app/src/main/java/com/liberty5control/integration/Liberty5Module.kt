@@ -88,6 +88,11 @@ internal class Liberty5Module(
             promise.resolve(result.toWire { map { putString("outcome", "connectedAndClosed") } })
         }
 
+    @ReactMethod fun probeA3957State(id: String, requestId: String, promise: Promise) =
+        owner.probeA3957State(diagnosticClient, requestId, CandidateId(id)) { result ->
+            promise.resolve(result.toWire { map { putString("outcome", "validA3957StateObserved") } })
+        }
+
     @ReactMethod fun cancelRfcommProbe(requestId: String) {
         owner.cancelRfcommProbe(diagnosticClient, requestId)
     }
