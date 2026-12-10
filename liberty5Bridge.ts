@@ -28,7 +28,7 @@ export type ErrorCode =
   | 'internal';
 export type BridgeError = {
   code: ErrorCode;
-  operation: 'list' | 'connect' | 'disconnect' | 'refresh' | 'monitor' | 'sdp';
+  operation: 'list' | 'connect' | 'disconnect' | 'refresh' | 'monitor' | 'sdp' | 'rfcommProbe';
 };
 export type Observed<T> = { value: T; observedAtMs: number };
 export type BatteryReading =
@@ -84,6 +84,8 @@ export type SdpEvidence = {
   channelMapping: 'unverified';
 };
 
+export type RfcommEvidence = { outcome: 'connectedAndClosed' };
+
 // UI-only companion to the bridge contract, scoped to the current bonded list.
 export type RememberedSelection = {
   ownerEpoch: string;
@@ -96,6 +98,10 @@ export type RememberedSelection = {
 export type Liberty5UiPort = {
   bridge: Liberty5Bridge;
   lookupSdpServices?(id: CandidateId): Promise<Result<SdpEvidence>>;
+  rfcommDiagnostic?: {
+    run(id: CandidateId, requestId: string): Promise<Result<RfcommEvidence>>;
+    cancel(requestId: string): void;
+  };
   getRememberedSelection?(): Promise<RememberedSelection>;
   requestBluetoothPermission(): Promise<void>;
   openAppSettings(): Promise<void>;
