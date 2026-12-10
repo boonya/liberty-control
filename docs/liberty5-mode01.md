@@ -73,4 +73,8 @@ References are relative to [OpenSCQ30 at the PROTO-01 pin][pin].
    Integration and owner-controlled app-write acceptance remain
    separate decisions.
 
+## Hardware observation
+
+The owner reported that Liberty 5 Control displayed the corresponding mode after switching modes in Soundcore (Android 17, Liberty 5 firmware 3.90). The exact transitions, whether observation required reconnecting, and whether nondefault settings survived were not reported. This verifies read-side display in the observed cases, not writes or settings preservation.
+
 [pin]: https://github.com/Oppzippy/OpenSCQ30/tree/282fc22521a97f78f12f15e9a403dc27e09214c0/lib/src/devices/soundcore
