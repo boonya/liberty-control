@@ -10,6 +10,7 @@ Liberty Control is a React Native Android app for controlling and viewing status
 
 ## Agent contribution rules
 
+- Start work from the fresh default branch of the remote repository (fetch the remote and branch off the current `origin/<default>`) unless another base is explicitly requested.
 - Before running Node.js or npm commands, check `package.json` `engines` and use matching Node.js and npm versions
 - Run `npm run verify` before every `git push`. Fix all existing errors before pushing; if you cannot, stop and report them. Never push with errors unless explicitly asked to do so.
 - Never build the app locally. Use the GitHub build workflow, selecting the branch or commit to build.
