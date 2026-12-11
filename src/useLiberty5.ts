@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import {useEffect, useRef, useState} from 'react';
+import {AppState} from 'react-native';
 import type {
   BridgeError,
   Candidate,
@@ -12,9 +12,14 @@ import type {
 
 type Command = 'connect' | 'connectReadOnly' | 'disconnect' | 'refresh';
 type List =
-  | { kind: 'idle' | 'loading' }
-  | { kind: 'loaded'; candidates: Candidate[]; preferred: Candidate | null; history: Candidate[] }
-  | { kind: 'error'; error: BridgeError };
+  | {kind: 'idle' | 'loading'}
+  | {
+      kind: 'loaded';
+      candidates: Candidate[];
+      preferred: Candidate | null;
+      history: Candidate[];
+    }
+  | {kind: 'error'; error: BridgeError};
 type State = {
   snapshot: Snapshot | null;
   list: List;
@@ -26,7 +31,7 @@ type State = {
 
 const initialState: State = {
   snapshot: null,
-  list: { kind: 'idle' },
+  list: {kind: 'idle'},
   pending: null,
   commandError: null,
   accessBusy: false,
@@ -48,7 +53,7 @@ export function isReady(s: Snapshot): boolean {
 }
 
 function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
-  const { bridge } = port;
+  const {bridge} = port;
   let state = initialState;
   let disposed = false;
   let pickerOpen = false;
@@ -61,7 +66,7 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
   const retired = new Set<string>();
 
   function update(patch: Partial<State>) {
-    state = { ...state, ...patch };
+    state = {...state, ...patch};
     render(state);
   }
 
@@ -70,7 +75,8 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
     if (disposed || retired.has(next.ownerEpoch)) {
       return;
     }
-    const ownerChanged = current !== null && current.ownerEpoch !== next.ownerEpoch;
+    const ownerChanged =
+      current !== null && current.ownerEpoch !== next.ownerEpoch;
     if (ownerChanged) {
       // Only the observation stream can move an established consumer to a new owner.
       if (source !== 'event') {
@@ -79,7 +85,8 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
       retired.add(current.ownerEpoch);
     } else if (
       current &&
-      (next.revision <= current.revision || next.generation < current.generation)
+      (next.revision <= current.revision ||
+        next.generation < current.generation)
     ) {
       return;
     }
@@ -88,7 +95,8 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
       ownerChanged ||
       current?.bluetooth.permission !== next.bluetooth.permission ||
       current?.bluetooth.adapter !== next.bluetooth.adapter;
-    const contextChanged = accessChanged || current?.generation !== next.generation;
+    const contextChanged =
+      accessChanged || current?.generation !== next.generation;
     const commandSuperseded =
       commandStart !== null &&
       (accessChanged ||
@@ -103,10 +111,15 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
     update({
       snapshot: next,
       commandError: null,
-      ...(commandSuperseded ? { pending: null } : {}),
+      ...(commandSuperseded ? {pending: null} : {}),
     });
     // System bond changes can publish a revision without changing the generation.
-    if (contextChanged || (source === 'event' && next.channel.phase !== 'readOnlyObserved' && current?.channel.phase === next.channel.phase)) {
+    if (
+      contextChanged ||
+      (source === 'event' &&
+        next.channel.phase !== 'readOnlyObserved' &&
+        current?.channel.phase === next.channel.phase)
+    ) {
       loadList();
     }
   }
@@ -115,20 +128,22 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
     const id = ++listId;
     const context = state.snapshot;
     if (!pickerOpen || rechecking || !available(context)) {
-      update({ list: { kind: 'idle' } });
+      update({list: {kind: 'idle'}});
       return;
     }
-    update({ list: { kind: 'loading' } });
+    update({list: {kind: 'loading'}});
 
     let result: Awaited<ReturnType<typeof bridge.listBondedCandidates>>;
     let remembered: RememberedSelection | undefined;
     try {
       result = await bridge.listBondedCandidates();
       if (result.ok) {
-        remembered = await port.getRememberedSelection?.().catch(() => undefined);
+        remembered = await port
+          .getRememberedSelection?.()
+          .catch(() => undefined);
       }
     } catch {
-      result = { ok: false, error: { code: 'internal', operation: 'list' } };
+      result = {ok: false, error: {code: 'internal', operation: 'list'}};
     }
     const current = state.snapshot;
     if (
@@ -141,24 +156,29 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
       return;
     }
     if (!result.ok) {
-      update({ list: { kind: 'error', error: result.error } });
+      update({list: {kind: 'error', error: result.error}});
     } else if (
       result.value.ownerEpoch === context.ownerEpoch &&
       result.value.generation === context.generation
     ) {
-      const { candidates } = result.value;
+      const {candidates} = result.value;
       const preferred =
         remembered?.ownerEpoch === context.ownerEpoch &&
         remembered.generation === context.generation
-          ? candidates.find(item => item.id === remembered.candidateId) ?? null
+          ? (candidates.find((item) => item.id === remembered.candidateId) ??
+            null)
           : null;
-      const history = (result.value.history ?? (preferred ? [preferred.id] : []))
-        .map(candidateId => candidates.find(item => item.id === candidateId))
+      const history = (
+        result.value.history ?? (preferred ? [preferred.id] : [])
+      )
+        .map((candidateId) =>
+          candidates.find((item) => item.id === candidateId),
+        )
         .filter((item): item is Candidate => item !== undefined);
-      update({ list: { kind: 'loaded', candidates, preferred, history } });
+      update({list: {kind: 'loaded', candidates, preferred, history}});
     } else {
       update({
-        list: { kind: 'error', error: { code: 'cancelled', operation: 'list' } },
+        list: {kind: 'error', error: {code: 'cancelled', operation: 'list'}},
       });
     }
   }
@@ -167,7 +187,7 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
     const id = ++readId;
     rechecking = true;
     ++listId;
-    update({ list: { kind: 'idle' }, uiError: null });
+    update({list: {kind: 'idle'}, uiError: null});
     let checked = false;
     try {
       const next = await bridge.getSnapshot();
@@ -177,7 +197,7 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
       }
     } catch {
       if (!disposed && id === readId) {
-        update({ uiError: 'snapshot' });
+        update({uiError: 'snapshot'});
       }
     } finally {
       if (!disposed && id === readId) {
@@ -197,12 +217,15 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
     if (operation === 'connectReadOnly' && !bridge.connectReadOnly) {
       return;
     }
-    const connecting = operation === 'connect' || operation === 'connectReadOnly';
+    const connecting =
+      operation === 'connect' || operation === 'connectReadOnly';
     if (operation === 'disconnect') {
       if (
         state.pending === 'disconnect' ||
         start.channel.phase === 'disconnecting' ||
-        (start.channel.phase === 'idle' && state.pending !== 'connect' && state.pending !== 'connectReadOnly')
+        (start.channel.phase === 'idle' &&
+          state.pending !== 'connect' &&
+          state.pending !== 'connectReadOnly')
       ) {
         return;
       }
@@ -213,8 +236,9 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
       connecting &&
       (!candidateId ||
         state.list.kind !== 'loaded' ||
-        !state.list.candidates.some(item => item.id === candidateId) ||
-        (start.channel.phase !== 'idle' && (operation === 'connectReadOnly' || !isReady(start))))
+        !state.list.candidates.some((item) => item.id === candidateId) ||
+        (start.channel.phase !== 'idle' &&
+          (operation === 'connectReadOnly' || !isReady(start))))
     ) {
       return;
     }
@@ -225,12 +249,16 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
     const id = ++commandId;
     commandStart = start;
     commandCandidate = candidateId;
-    update({ pending: operation, commandError: null });
+    update({pending: operation, commandError: null});
     let result: Result<Snapshot>;
     try {
       if (operation === 'connect' && candidateId !== null) {
         result = await bridge.connect(candidateId);
-      } else if (operation === 'connectReadOnly' && candidateId !== null && bridge.connectReadOnly) {
+      } else if (
+        operation === 'connectReadOnly' &&
+        candidateId !== null &&
+        bridge.connectReadOnly
+      ) {
         result = await bridge.connectReadOnly(candidateId);
       } else if (operation === 'refresh') {
         result = await bridge.refresh();
@@ -240,18 +268,23 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
         return;
       }
     } catch {
-      result = { ok: false, error: { code: 'internal', operation } };
+      result = {ok: false, error: {code: 'internal', operation}};
     }
 
     const current = state.snapshot;
-    if (disposed || id !== commandId || current?.ownerEpoch !== start.ownerEpoch) {
+    if (
+      disposed ||
+      id !== commandId ||
+      current?.ownerEpoch !== start.ownerEpoch
+    ) {
       return;
     }
     commandStart = null;
-    update({ pending: null });
+    update({pending: null});
     if (result.ok) {
       const next = result.value;
-      const maxGeneration = start.generation + (operation === 'refresh' ? 0 : 1);
+      const maxGeneration =
+        start.generation + (operation === 'refresh' ? 0 : 1);
       if (
         next.ownerEpoch === start.ownerEpoch &&
         next.generation >= start.generation &&
@@ -263,7 +296,7 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
     } else if (current.revision === start.revision) {
       // Without a newer owner snapshot, show the typed command rejection.
       // Published errors and channel phases always come from snapshots.
-      update({ commandError: result.error });
+      update({commandError: result.error});
     }
   }
 
@@ -271,7 +304,7 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
     if (state.accessBusy) {
       return;
     }
-    update({ accessBusy: true, uiError: null });
+    update({accessBusy: true, uiError: null});
     try {
       if (action === 'permission') {
         await port.requestBluetoothPermission();
@@ -285,20 +318,20 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
       }
     } catch {
       if (!disposed) {
-        update({ uiError: action === 'permission' ? 'permission' : 'settings' });
+        update({uiError: action === 'permission' ? 'permission' : 'settings'});
       }
     } finally {
       if (!disposed) {
-        update({ accessBusy: false });
+        update({accessBusy: false});
       }
     }
   }
 
   // Subscribe first; the initial read must not overwrite a newer event.
-  const unsubscribe = bridge.observeSnapshot(s => accept(s, 'event'));
+  const unsubscribe = bridge.observeSnapshot((s) => accept(s, 'event'));
   reconcile();
   let lastAppState = AppState.currentState;
-  const appState = AppState.addEventListener('change', next => {
+  const appState = AppState.addEventListener('change', (next) => {
     const returning = next === 'active' && lastAppState !== 'active';
     lastAppState = next;
     if (returning) {
@@ -324,7 +357,10 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
   };
 }
 
-export function useLiberty5(port: Liberty5UiPort | undefined, pickerOpen: boolean) {
+export function useLiberty5(
+  port: Liberty5UiPort | undefined,
+  pickerOpen: boolean,
+) {
   const [state, setState] = useState(initialState);
   const ref = useRef<ReturnType<typeof createConsumer> | null>(null);
   useEffect(() => {
@@ -346,10 +382,12 @@ export function useLiberty5(port: Liberty5UiPort | undefined, pickerOpen: boolea
   return {
     state,
     reload: () => ref.current?.reload(),
-    access: (action: Parameters<ReturnType<typeof createConsumer>['access']>[0]) =>
-      ref.current?.access(action),
+    access: (
+      action: Parameters<ReturnType<typeof createConsumer>['access']>[0],
+    ) => ref.current?.access(action),
     connect: (id: CandidateId) => ref.current?.command('connect', id),
-    connectReadOnly: (id: CandidateId) => ref.current?.command('connectReadOnly', id),
+    connectReadOnly: (id: CandidateId) =>
+      ref.current?.command('connectReadOnly', id),
     disconnect: () => ref.current?.command('disconnect', null),
     refresh: () => ref.current?.command('refresh', null),
   };

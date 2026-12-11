@@ -19,9 +19,18 @@ import type {
 
 type NativeLiberty5 = Omit<Liberty5Bridge, 'observeSnapshot'> & {
   lookupSdpServices(id: CandidateId): Promise<Result<SdpEvidence>>;
-  probeRfcomm?(id: CandidateId, requestId: string): Promise<Result<RfcommEvidence>>;
-  probeA3957State?(id: CandidateId, requestId: string): Promise<Result<A3957StateEvidence>>;
-  probeA3957Passive?(id: CandidateId, requestId: string): Promise<Result<A3957StateEvidence>>;
+  probeRfcomm?(
+    id: CandidateId,
+    requestId: string,
+  ): Promise<Result<RfcommEvidence>>;
+  probeA3957State?(
+    id: CandidateId,
+    requestId: string,
+  ): Promise<Result<A3957StateEvidence>>;
+  probeA3957Passive?(
+    id: CandidateId,
+    requestId: string,
+  ): Promise<Result<A3957StateEvidence>>;
   cancelRfcommProbe?(requestId: string): void;
   addListener(name: string): void;
   removeListeners(count: number): void;
@@ -36,18 +45,23 @@ function createPort(native: NativeLiberty5): Liberty5UiPort {
     bridge: {
       getSnapshot: () => native.getSnapshot(),
       listBondedCandidates: () => native.listBondedCandidates(),
-      connect: id => native.connect(id),
-      connectReadOnly: native.connectReadOnly ? id => native.connectReadOnly!(id) : undefined,
+      connect: (id) => native.connect(id),
+      connectReadOnly: native.connectReadOnly
+        ? (id) => native.connectReadOnly!(id)
+        : undefined,
       disconnectControl: () => native.disconnectControl(),
       refresh: () => native.refresh(),
       tryAmbient: native.tryAmbient
-        ? (target, epoch, generation) => native.tryAmbient!(target, epoch, generation)
+        ? (target, epoch, generation) =>
+            native.tryAmbient!(target, epoch, generation)
         : undefined,
       markThisPhone: native.markThisPhone
-        ? (epoch, generation, id) => native.markThisPhone!(epoch, generation, id)
+        ? (epoch, generation, id) =>
+            native.markThisPhone!(epoch, generation, id)
         : undefined,
       setHostConnection: native.setHostConnection
-        ? (epoch, generation, id, connect, secondary) => native.setHostConnection!(epoch, generation, id, connect, secondary)
+        ? (epoch, generation, id, connect, secondary) =>
+            native.setHostConnection!(epoch, generation, id, connect, secondary)
         : undefined,
       refreshHosts: native.refreshHosts
         ? (epoch, generation) => native.refreshHosts!(epoch, generation)
@@ -56,7 +70,8 @@ function createPort(native: NativeLiberty5): Liberty5UiPort {
         ? (epoch, generation) => native.refreshAmbient!(epoch, generation)
         : undefined,
       modeDiagnostic: native.modeDiagnostic
-        ? (action, epoch, generation) => native.modeDiagnostic!(action, epoch, generation)
+        ? (action, epoch, generation) =>
+            native.modeDiagnostic!(action, epoch, generation)
         : undefined,
       observeSnapshot(listener) {
         let active = true;
@@ -84,7 +99,10 @@ function createPort(native: NativeLiberty5): Liberty5UiPort {
           (snapshot: Snapshot) => accept(snapshot, true),
         );
         // Subscribe first so a racing event always wins over a stale initial read.
-        native.getSnapshot().then(snapshot => accept(snapshot, false), () => {});
+        native.getSnapshot().then(
+          (snapshot) => accept(snapshot, false),
+          () => {},
+        );
         return () => {
           if (active) {
             active = false;
@@ -93,19 +111,28 @@ function createPort(native: NativeLiberty5): Liberty5UiPort {
         };
       },
     },
-    lookupSdpServices: id => native.lookupSdpServices(id),
-    rfcommDiagnostic: native.probeRfcomm && native.cancelRfcommProbe ? {
-      run: (id, requestId) => native.probeRfcomm!(id, requestId),
-      cancel: requestId => native.cancelRfcommProbe!(requestId),
-    } : undefined,
-    a3957StateDiagnostic: native.probeA3957State && native.cancelRfcommProbe ? {
-      run: (id, requestId) => native.probeA3957State!(id, requestId),
-      cancel: requestId => native.cancelRfcommProbe!(requestId),
-    } : undefined,
-    a3957PassiveDiagnostic: native.probeA3957Passive && native.cancelRfcommProbe ? {
-      run: (id, requestId) => native.probeA3957Passive!(id, requestId),
-      cancel: requestId => native.cancelRfcommProbe!(requestId),
-    } : undefined,
+    lookupSdpServices: (id) => native.lookupSdpServices(id),
+    rfcommDiagnostic:
+      native.probeRfcomm && native.cancelRfcommProbe
+        ? {
+            run: (id, requestId) => native.probeRfcomm!(id, requestId),
+            cancel: (requestId) => native.cancelRfcommProbe!(requestId),
+          }
+        : undefined,
+    a3957StateDiagnostic:
+      native.probeA3957State && native.cancelRfcommProbe
+        ? {
+            run: (id, requestId) => native.probeA3957State!(id, requestId),
+            cancel: (requestId) => native.cancelRfcommProbe!(requestId),
+          }
+        : undefined,
+    a3957PassiveDiagnostic:
+      native.probeA3957Passive && native.cancelRfcommProbe
+        ? {
+            run: (id, requestId) => native.probeA3957Passive!(id, requestId),
+            cancel: (requestId) => native.cancelRfcommProbe!(requestId),
+          }
+        : undefined,
     getRememberedSelection: () => native.getRememberedSelection(),
     async requestBluetoothPermission() {
       if (Number(Platform.Version) < 31) {

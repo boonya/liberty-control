@@ -3,24 +3,45 @@ import type {WidgetTaskHandler} from 'react-native-android-widget';
 import {libertyWidgetTask} from './LibertyWidget';
 import type {CandidateId, HostId, Snapshot} from './liberty5Bridge';
 
-jest.mock('react-native-android-widget', () => ({FlexWidget: 'FlexWidget', TextWidget: 'TextWidget'}));
+jest.mock('react-native-android-widget', () => ({
+  FlexWidget: 'FlexWidget',
+  TextWidget: 'TextWidget',
+}));
 
 const id = 'headphones' as CandidateId;
-const phone = {id: 'phone' as HostId, label: 'Phone', connected: true, thisPhone: true};
+const phone = {
+  id: 'phone' as HostId,
+  label: 'Phone',
+  connected: true,
+  thisPhone: true,
+};
 const secondary = {id: 'old' as HostId, label: 'Desktop', connected: true};
 const target = {id: 'new' as HostId, label: 'Laptop', connected: false};
 const idle: Snapshot = {
-  ownerEpoch: 'widget-owner', generation: 1, revision: 1,
+  ownerEpoch: 'widget-owner',
+  generation: 1,
+  revision: 1,
   bluetooth: {permission: 'granted', adapter: 'on'},
   channel: {phase: 'idle', candidateId: null, error: null},
-  profile: null, battery: null, ambient: null,
-  multipoint: {capability: 'unknown', enabled: null, hostsCapability: 'unknown', hosts: null},
+  profile: null,
+  battery: null,
+  ambient: null,
+  multipoint: {
+    capability: 'unknown',
+    enabled: null,
+    hostsCapability: 'unknown',
+    hosts: null,
+  },
 };
 const live: Snapshot = {
-  ...idle, generation: 2, revision: 2,
+  ...idle,
+  generation: 2,
+  revision: 2,
   channel: {phase: 'readOnlyObserved', candidateId: id, error: null},
   multipoint: {
-    capability: 'supported', enabled: {value: true, observedAtMs: 1}, hostsCapability: 'supported',
+    capability: 'supported',
+    enabled: {value: true, observedAtMs: 1},
+    hostsCapability: 'supported',
     hosts: {value: [phone, secondary, target], observedAtMs: 1},
   },
 };
@@ -30,7 +51,9 @@ function fixture(snapshot: Snapshot) {
     getWidgetSnapshot: jest.fn(async () => snapshot),
     getSnapshot: jest.fn(async () => snapshot),
     getRememberedSelection: jest.fn(async () => ({
-      ownerEpoch: snapshot.ownerEpoch, generation: snapshot.generation, candidateId: id as CandidateId | null,
+      ownerEpoch: snapshot.ownerEpoch,
+      generation: snapshot.generation,
+      candidateId: id as CandidateId | null,
     })),
     connectReadOnly: jest.fn(async () => ({ok: true, value: live})),
     openControlApp: jest.fn(async () => {}),
@@ -38,14 +61,35 @@ function fixture(snapshot: Snapshot) {
   };
   NativeModules.LibertyControl = native;
   const renderWidget = jest.fn();
-  const task = (action: Partial<Parameters<WidgetTaskHandler>[0]> = {}) => libertyWidgetTask({
-    widgetInfo: {widgetName: 'LibertyWidgetProvider', widgetId: 7, height: 245, width: 250,
-      screenInfo: {density: 1, densityDpi: 160, fontScale: 1, screenHeightDp: 700, screenWidthDp: 350}},
-    widgetAction: 'WIDGET_UPDATE', renderWidget, ...action,
-  });
-  const click = (clickAction: string, clickActionData: Record<string, unknown>) =>
-    task({widgetAction: 'WIDGET_CLICK', clickAction, clickActionData});
-  return {native, task, click, latest: () => renderWidget.mock.lastCall?.[0].props};
+  const task = (action: Partial<Parameters<WidgetTaskHandler>[0]> = {}) =>
+    libertyWidgetTask({
+      widgetInfo: {
+        widgetName: 'LibertyWidgetProvider',
+        widgetId: 7,
+        height: 245,
+        width: 250,
+        screenInfo: {
+          density: 1,
+          densityDpi: 160,
+          fontScale: 1,
+          screenHeightDp: 700,
+          screenWidthDp: 350,
+        },
+      },
+      widgetAction: 'WIDGET_UPDATE',
+      renderWidget,
+      ...action,
+    });
+  const click = (
+    clickAction: string,
+    clickActionData: Record<string, unknown>,
+  ) => task({widgetAction: 'WIDGET_CLICK', clickAction, clickActionData});
+  return {
+    native,
+    task,
+    click,
+    latest: () => renderWidget.mock.lastCall?.[0].props,
+  };
 }
 
 afterEach(() => {
@@ -54,15 +98,30 @@ afterEach(() => {
 
 test('widget confirms a specific swap and cannot replay a consumed confirmation', async () => {
   const {native, click, latest} = fixture(live);
-  await click('HOST', {epoch: live.ownerEpoch, generation: live.generation, id: target.id,
-    connect: true, secondary: secondary.id});
+  await click('HOST', {
+    epoch: live.ownerEpoch,
+    generation: live.generation,
+    id: target.id,
+    connect: true,
+    secondary: secondary.id,
+  });
   expect(native.setHostConnection).not.toHaveBeenCalled();
-  expect(latest().confirmation).toMatchObject({id: target.id, secondary: secondary.id, secondaryLabel: secondary.label});
+  expect(latest().confirmation).toMatchObject({
+    id: target.id,
+    secondary: secondary.id,
+    secondaryLabel: secondary.label,
+  });
   const token = latest().confirmation.token;
   await click('HOST_CONFIRM', {token});
   await click('HOST_CONFIRM', {token});
   expect(native.setHostConnection).toHaveBeenCalledTimes(1);
-  expect(native.setHostConnection).toHaveBeenCalledWith(live.ownerEpoch, live.generation, target.id, true, secondary.id);
+  expect(native.setHostConnection).toHaveBeenCalledWith(
+    live.ownerEpoch,
+    live.generation,
+    target.id,
+    true,
+    secondary.id,
+  );
 });
 
 test('offline widget explicitly connects only to its currently remembered bonded device', async () => {
@@ -75,7 +134,9 @@ test('offline widget explicitly connects only to its currently remembered bonded
   expect(native.connectReadOnly).toHaveBeenCalledWith(id);
 
   native.getRememberedSelection.mockResolvedValueOnce({
-    candidateId: null, ownerEpoch: idle.ownerEpoch, generation: idle.generation,
+    candidateId: null,
+    ownerEpoch: idle.ownerEpoch,
+    generation: idle.generation,
   });
   await click('CONNECT_LAST', data);
   expect(native.openControlApp).toHaveBeenCalledTimes(1);
