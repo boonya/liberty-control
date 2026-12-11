@@ -13,10 +13,7 @@ module.exports = [
       unicorn: unicornPlugin,
     },
     rules: {
-      'unicorn/filename-case': [
-        'error',
-        {case: 'kebabCase', ignore: ['^_']},
-      ],
+      'unicorn/filename-case': ['error', {case: 'kebabCase', ignore: ['^_']}],
       'no-alert': 'error',
       'no-console': 'error',
       'no-debugger': 'error',
