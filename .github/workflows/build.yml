@@ -1,32 +1,36 @@
-name: Android test APK
+name: Build 📦
 
-"on":
-  push:
-    branches: [main]
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        description: "Commit to build"
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   apk:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    name: Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
         with:
-          persist-credentials: false
-
-      - uses: actions/setup-node@v5
-        with:
-          node-version-file: .nvmrc
+          node-version-file: package.json
           cache: npm
-
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6.3.0
         with:
           distribution: zulu
           java-version: '17'
-
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4.0.4
         with:
           cmdline-tools-version: '13114758'
           packages: platform-tools
@@ -70,7 +74,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: liberty-control-test-apk
+          name: liberty-control
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
