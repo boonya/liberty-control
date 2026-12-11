@@ -7,6 +7,7 @@
   },
   "include": [
     "App.tsx",
+    "LibertyWidget.tsx",
     "__tests__/**/*.tsx"
   ],
   "exclude": [

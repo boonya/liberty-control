@@ -56,6 +56,9 @@ internal class Liberty5Module(
     @ReactMethod fun addListener(@Suppress("UNUSED_PARAMETER") name: String) = Unit
     @ReactMethod fun removeListeners(@Suppress("UNUSED_PARAMETER") count: Double) = Unit
 
+    @ReactMethod fun getWidgetSnapshot(promise: Promise) =
+        owner.widgetSnapshot { promise.resolve(it.toWire()) }
+
     @ReactMethod fun getSnapshot(promise: Promise) =
         owner.snapshot { promise.resolve(it.toWire()) }
 

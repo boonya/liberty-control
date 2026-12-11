@@ -125,6 +125,8 @@ internal class Liberty5Owner(
         return { reducer.execute { observers.remove(listener) } }
     }
 
+    fun widgetSnapshot(reply: (Snapshot) -> Unit) = reducer.execute { reply(state) }
+
     fun snapshot(reply: (Snapshot) -> Unit) = reducer.execute {
         monitor { reply(state) }
     }
