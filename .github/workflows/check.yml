@@ -1,4 +1,4 @@
-name: Code Style and Linting 🔎
+name: Static analysis 🔎
 
 on:
   workflow_dispatch:
@@ -48,4 +48,3 @@ jobs:
           node-version-file: "package.json"
       - run: npm ci
       - run: npm run test
-
