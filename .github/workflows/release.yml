@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - refactor/github-actions-workflow
 
 concurrency:
   group: release-${{ github.ref }}
@@ -16,5 +17,6 @@ jobs:
       pages: write
       id-token: write
     uses: ./.github/workflows/publish.yml
+    secrets: inherit
     with:
       ref: ${{ github.sha }}
