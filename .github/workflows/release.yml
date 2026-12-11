@@ -73,17 +73,18 @@ jobs:
       tag: ${{ steps.release.outputs.tag }}
     steps:
       - uses: actions/download-artifact@v7
+        id: artifact
         with:
           name: liberty-control
-          path: .
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - name: Create release for package version
+          path: dist
+      - name: Create release
         id: release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.tag }}
         run: |
-          gh release create "$TAG" 'app-release.apk#Liberty Control APK' --verify-tag --generate-notes --prerelease
+          gh release create "$TAG" dist/app-release.apk \
+            --target "$GITHUB_SHA" \
+            --generate-notes \
+            --prerelease
