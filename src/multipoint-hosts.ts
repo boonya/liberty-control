@@ -1,4 +1,4 @@
-import type {Host} from './liberty5Bridge';
+import type {Host} from './liberty5-bridge';
 
 export function sortMultipointHosts(hosts: readonly Host[]): Host[] {
   return [...hosts].sort(

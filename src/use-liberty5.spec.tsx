@@ -1,7 +1,7 @@
 import React from 'react';
 import {Alert, AppState, type AppStateStatus} from 'react-native';
 import {act, fireEvent, render, screen} from '@testing-library/react-native';
-import App from './App';
+import App from './app';
 import type {
   BondedCandidates,
   CandidateId,
@@ -10,7 +10,7 @@ import type {
   Result,
   SdpEvidence,
   Snapshot,
-} from './liberty5Bridge';
+} from './liberty5-bridge';
 
 jest.mock(
   'react-native-safe-area-context',
