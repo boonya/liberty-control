@@ -20,6 +20,14 @@ internal class AndroidLiberty5(context: Context) {
         BondedDevices(bluetooth),
         selection = object : SelectionStore {
             override fun load(): String? = prefs.getString("validated_native_key", null)
+            override fun loadPhoneTag(nativeKey: String): String? =
+                prefs.getString("this_phone:$nativeKey", null)
+
+            override fun savePhoneTag(nativeKey: String, tag: String): Boolean {
+                prefs.edit().putString("this_phone:$nativeKey", tag).apply()
+                return true
+            }
+
             override fun save(nativeKey: String) {
                 prefs.edit().putString("validated_native_key", nativeKey).apply()
             }

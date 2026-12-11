@@ -108,7 +108,7 @@ function Observations({ snapshot }: { snapshot: Snapshot }) {
   if (hosts) {
     hostsStatus = hosts.length
       ? hosts.map(host => {
-          const label = host.label ?? 'Пристрій без назви';
+          const label = (host.label ?? 'Пристрій без назви') + (host.thisPhone ? ' · Цей телефон' : '');
           return host.connected === undefined ? label
             : label + (host.connected ? ' · підключено' : ' · не підключено');
         }).join('\n')
@@ -569,10 +569,11 @@ function ExperimentalAmbient({snapshot, run, refresh, disabled}: {
   </>;
 }
 
-function MultipointHostsRequest({ snapshot, request, manage }: {
+function MultipointHostsRequest({ snapshot, request, manage, mark }: {
   snapshot: Snapshot;
   request: NonNullable<Liberty5UiPort['bridge']['refreshHosts']>;
   manage?: Liberty5UiPort['bridge']['setHostConnection'];
+  mark?: Liberty5UiPort['bridge']['markThisPhone'];
 }) {
   const busy = useRef(false);
   const [result, setResult] = useState('');
@@ -594,8 +595,29 @@ function MultipointHostsRequest({ snapshot, request, manage }: {
   }, [ownerEpoch, generation, request]);
 
   return <>
+    {mark && snapshot.multipoint.hosts?.value.filter(host => host.connected && !host.thisPhone).map(host => (
+      <Action key={`mark:${host.id}`} label={`Це мій телефон: ${host.label ?? 'Пристрій без назви'}`}
+        disabled={pending || !!modeIoBusy}
+        onPress={() => Alert.alert('Позначити як цей телефон?', 'Застосунок блокуватиме від’єднання цього пристрою.', [
+          { text: 'Скасувати', style: 'cancel' },
+          { text: 'Позначити', onPress: async () => {
+            if (busy.current) return;
+            busy.current = true;
+            setPending(true);
+            try {
+              const saved = await mark(ownerEpoch, generation, host.id);
+              setResult(saved ? 'Телефон позначено.' : 'Не вдалося позначити пристрій.');
+            } catch {
+              setResult('Не вдалося позначити пристрій.');
+            } finally {
+              busy.current = false;
+              setPending(false);
+            }
+          } },
+        ])} />
+    ))}
     {manage && snapshot.multipoint.hosts?.value.map(host => {
-      if (host.connected === undefined) return null;
+      if (host.connected === undefined || (host.thisPhone && host.connected)) return null;
       const connect = !host.connected;
       const action = connect ? 'Підключити' : 'Від’єднати';
       const label = host.label ?? 'Пристрій без назви';
@@ -796,6 +818,7 @@ function Screens({ port }: { port?: Liberty5UiPort }) {
                 snapshot={snapshot}
                 request={port.bridge.refreshHosts}
                 manage={port.bridge.setHostConnection}
+                mark={port.bridge.markThisPhone}
               />
             )}
             {port?.bridge.tryAmbient && (

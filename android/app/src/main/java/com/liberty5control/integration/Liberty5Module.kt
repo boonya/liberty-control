@@ -119,6 +119,9 @@ internal class Liberty5Module(
         owner.tryAmbient(mode, epoch, generation) { promise.resolve(it) }
     }
 
+    @ReactMethod fun markThisPhone(epoch: String, generation: Double, id: String, promise: Promise) =
+        owner.markThisPhone(epoch, generation, HostId(id)) { promise.resolve(it) }
+
     @ReactMethod fun setHostConnection(epoch: String, generation: Double, id: String, connect: Boolean, promise: Promise) =
         owner.setHostConnection(epoch, generation, HostId(id), connect) { promise.resolve(it) }
 
@@ -274,6 +277,7 @@ private fun Snapshot.toWire() = map {
                     pushMap(map {
                         putString("id", host.id.value)
                         stringOrNull("label", host.label)
+                        putBoolean("thisPhone", host.thisPhone)
                         host.connected?.let { putBoolean("connected", it) }
                     })
                 }

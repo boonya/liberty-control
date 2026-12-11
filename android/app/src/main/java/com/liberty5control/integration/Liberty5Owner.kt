@@ -35,6 +35,8 @@ import java.util.concurrent.TimeUnit
 internal interface SelectionStore {
     fun load(): String?
     fun save(nativeKey: String)
+    fun loadPhoneTag(nativeKey: String): String? = null
+    fun savePhoneTag(nativeKey: String, tag: String): Boolean = false
 }
 
 internal data class Deadlines(val openMs: Long = 10_000, val validationMs: Long = 5_000, val refreshMs: Long = 5_000)
@@ -78,6 +80,7 @@ internal class Liberty5Owner(
         var modeIoBusy = false
         val hostIds = mutableMapOf<List<Byte>, HostId>()
         var listedHosts = emptyMap<HostId, A3957Host>()
+        var phoneTag: String? = null
         var waitingForMode: Ambient? = null
         var beforeModeWrite: ByteArray? = null
         var baselineMode: ByteArray? = null
@@ -487,6 +490,42 @@ internal class Liberty5Owner(
     fun refreshHosts(epoch: String, generation: Double, reply: (Boolean) -> Unit) =
         requestLiveObservation(epoch, generation, true, reply)
 
+    fun markThisPhone(epoch: String, generation: Double, id: HostId, reply: (Boolean) -> Unit) =
+        reducer.execute {
+            val active = session
+            if (active == null || !active.readOnly || active.modeIoBusy ||
+                epoch != state.ownerEpoch || generation != active.generation.toDouble() ||
+                state.channel.phase != Phase.READ_ONLY_OBSERVED || accessError() != null
+            ) { reply(false); return@execute }
+            val peer = active.listedHosts[id]
+            if (peer == null || !peer.connected || peer.address.size != 6 ||
+                peer.address.all { it.toInt() == 0 }
+            ) { reply(false); return@execute }
+            val tag = phoneTag(active.nativeKey, peer.address)
+            if (!runCatching { selection.savePhoneTag(active.nativeKey, tag) }.getOrDefault(false)) {
+                reply(false)
+                return@execute
+            }
+            active.phoneTag = tag
+            publish(state.copy(multipoint = state.multipoint.copy(
+                hosts = state.multipoint.hosts?.let { it.copy(value = hostRows(active)) },
+            )))
+            reply(true)
+        }
+
+    private fun phoneTag(key: String, address: List<Byte>): String =
+        java.security.MessageDigest.getInstance("SHA-256")
+            .digest(key.encodeToByteArray() + byteArrayOf(0) + address.toByteArray())
+            .joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
+
+    private fun isThisPhone(active: Session, device: A3957Host): Boolean =
+        active.phoneTag == phoneTag(active.nativeKey, device.address)
+
+    private fun hostRows(active: Session): List<HostDto> =
+        active.listedHosts.map { (id, device) ->
+            HostDto(id, device.name, device.connected, isThisPhone(active, device))
+        }
+
     fun setHostConnection(epoch: String, generation: Double, id: HostId, connect: Boolean, reply: (Boolean) -> Unit) =
         requestLiveObservation(epoch, generation, true, reply, id, connect)
 
@@ -501,7 +540,7 @@ internal class Liberty5Owner(
                 pending != null || state.channel.phase != Phase.READ_ONLY_OBSERVED || accessError() != null
             ) { reply(false); return@execute }
             val peer = hostId?.let { active.listedHosts[it] }
-            if (hostId != null && (peer == null || peer.connected == connect ||
+            if (hostId != null && (peer == null || peer.connected == connect || (!connect && isThisPhone(active, peer)) ||
                 state.multipoint.enabled?.value != true || peer.address.size != 6 ||
                 peer.address.all { it.toInt() == 0 })
             ) { reply(false); return@execute }
@@ -519,7 +558,8 @@ internal class Liberty5Owner(
                 devices.resolve(active.id)
                 val permitted = reducer.submit<Boolean> {
                     !finished && session === active && pending == null && accessError() == null &&
-                        (hostId == null || (active.listedHosts[hostId] == peer && state.multipoint.enabled?.value == true))
+                        (hostId == null || (active.listedHosts[hostId] == peer && peer != null &&
+                            (connect || !isThisPhone(active, peer)) && state.multipoint.enabled?.value == true))
                 }.get()
                 if (permitted) {
                     if (peer != null) {
@@ -616,9 +656,7 @@ internal class Liberty5Owner(
                             }
                             state.copy(multipoint = state.multipoint.copy(
                                 hostsCapability = Capability.SUPPORTED,
-                                hosts = Observed(active.listedHosts.map { (id, device) ->
-                                    HostDto(id, device.name, device.connected)
-                                }, utcMillis()),
+                                hosts = Observed(hostRows(active), utcMillis()),
                             ))
                         }
                         is A3957Observation.Modes -> state.copy(
@@ -628,6 +666,7 @@ internal class Liberty5Owner(
                     releaseModeGate(active, next.ambient?.value)
                     publish(next)
                     if (first) {
+                        active.phoneTag = runCatching { selection.loadPhoneTag(active.nativeKey) }.getOrNull()
                         remembered = active.id
                         access.execute { runCatching { selection.save(active.nativeKey) } }
                         finish(work, ResultDto.Ok(state))
