@@ -1,7 +1,7 @@
 import {NativeModules} from 'react-native';
 import type {WidgetTaskHandler} from 'react-native-android-widget';
-import {libertyWidgetTask} from '../LibertyWidget';
-import type {CandidateId, HostId, Snapshot} from '../liberty5Bridge';
+import {libertyWidgetTask} from './LibertyWidget';
+import type {CandidateId, HostId, Snapshot} from './liberty5Bridge';
 
 jest.mock('react-native-android-widget', () => ({FlexWidget: 'FlexWidget', TextWidget: 'TextWidget'}));
 

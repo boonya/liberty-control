@@ -1,6 +1,6 @@
 module.exports = {
   preset: '@react-native/jest-preset',
-  roots: ['<rootDir>/__tests__'],
+  roots: ['<rootDir>/src'],
   haste: {
     defaultPlatform: 'android',
     platforms: ['android', 'ios', 'native'],
