@@ -110,4 +110,17 @@ reader accepts host-list frames only after A3957 identification and
 publishes only a complete, ordered list. Names and connection flags stay
 in memory for the session; addresses and management commands are not
 exposed. A complete empty list is distinct from an unknown list. Frames
-are observations, not correlated replies. Device validation is pending.
+are observations, not correlated replies.
+
+The owner confirmed that the device names and connection statuses were
+shown correctly on their Liberty 5 using the signed test APK from
+commit `5d9441f` (Actions run `48676438015`). This verifies the list
+as observed in that test, not all firmware versions or list layouts.
+
+The experimental session also supports an explicitly confirmed Multipoint
+connect (`0B 82`) or disconnect (`0B 81`) for a currently listed peer.
+Its six address bytes are held only in the native live session; React Native
+uses opaque IDs. A command triggers a delayed list read, and only an
+observed list updates statuses. No forget command is provided. The screen
+reads the list on entry and every 10 seconds in the foreground. App startup
+tries the last successfully selected earbuds once, with manual fallback.

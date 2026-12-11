@@ -58,6 +58,8 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
   let commandCandidate: CandidateId | null = null;
   let commandStart: Snapshot | null = null;
   let rechecking = false;
+  let autoAttempted = false;
+  let autoPending = false;
   const retired = new Set<string>();
 
   function update(patch: Partial<State>) {
@@ -105,9 +107,33 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
       commandError: null,
       ...(commandSuperseded ? { pending: null } : {}),
     });
+    if (!rechecking) maybeAutoConnect();
     // System bond changes can publish a revision without changing the generation.
     if (contextChanged || (source === 'event' && next.channel.phase !== 'readOnlyObserved' && current?.channel.phase === next.channel.phase)) {
       loadList();
+    }
+  }
+
+  async function maybeAutoConnect() {
+    const start = state.snapshot;
+    if (disposed || autoAttempted || autoPending || rechecking || pickerOpen || !bridge.connectReadOnly ||
+        !port.getRememberedSelection || !available(start) ||
+        start.channel.phase !== 'idle' || start.channel.error || state.pending) return;
+    autoPending = true;
+    try {
+      const preferred = await port.getRememberedSelection();
+      if (disposed || pickerOpen || rechecking || state.pending || !available(state.snapshot) ||
+          state.snapshot.channel.phase !== 'idle' ||
+          state.snapshot.ownerEpoch !== start.ownerEpoch || state.snapshot.generation !== start.generation ||
+          preferred.ownerEpoch !== start.ownerEpoch || preferred.generation !== start.generation) return;
+      autoAttempted = true;
+      if (!preferred.candidateId) return;
+      await command('connectReadOnly', preferred.candidateId);
+    } catch {
+      autoAttempted = true;
+      // The manual picker remains available when the remembered target cannot be read.
+    } finally {
+      autoPending = false;
     }
   }
 
@@ -180,6 +206,7 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
       if (!disposed && id === readId) {
         rechecking = false;
         if (checked) {
+          maybeAutoConnect();
           loadList();
         }
       }

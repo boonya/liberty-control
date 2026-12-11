@@ -41,9 +41,17 @@ internal object Proto01Tests {
         check(parts.accept(byteArrayOf(2, 2) + entry("PC", 0)) == null)
         check(parts.accept(byteArrayOf(2, 1) + entry("Phone", 1)) == null)
         check(parts.accept(byteArrayOf(2, 2) + entry("PC", 0)) ==
-            listOf(A3957Host("Phone", true), A3957Host("PC", false)))
+            listOf(A3957Host("Phone", true, listOf<Byte>(1, 2, 3, 4, 5, 6)),
+                A3957Host("PC", false, listOf<Byte>(1, 2, 3, 4, 5, 6))))
         check(parts.accept(byteArrayOf(1, 1, 7)) == null)
         check(parts.accept(byteArrayOf(1, 1)) == emptyList<A3957Host>())
+        val address = listOf<Byte>(1, 2, 3, 4, 5, 6)
+        for ((connect, opcode) in listOf(true to 0x82, false to 0x81)) {
+            val packet = hostConnectionRequest(address, connect)
+            check(packet.size == 16 && packet.octet(5) == 0x0b && packet.octet(6) == opcode)
+            check(packet.copyOfRange(9, 15).toList() == address)
+            check(packet.last() == packet.dropLast(1).sumOf { it.toInt() and 0xff }.toByte())
+        }
     }
 
     private fun encodeOfflineModeFrame() {

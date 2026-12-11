@@ -569,32 +569,61 @@ function ExperimentalAmbient({snapshot, run, refresh, disabled}: {
   </>;
 }
 
-function MultipointHostsRequest({ snapshot, request }: {
+function MultipointHostsRequest({ snapshot, request, manage }: {
   snapshot: Snapshot;
   request: NonNullable<Liberty5UiPort['bridge']['refreshHosts']>;
+  manage?: Liberty5UiPort['bridge']['setHostConnection'];
 }) {
   const busy = useRef(false);
   const [result, setResult] = useState('');
   const [pending, setPending] = useState(false);
+  const { ownerEpoch, generation, modeIoBusy } = snapshot;
+  const latest = useRef(snapshot);
+  latest.current = snapshot;
+
+  useEffect(() => {
+    const read = () => {
+      if (AppState.currentState === 'background' || AppState.currentState === 'inactive' ||
+          busy.current || latest.current.modeIoBusy) return;
+      request(ownerEpoch, generation).catch(() => {});
+    };
+    read();
+    const timer = setInterval(read, 10000);
+    const listener = AppState.addEventListener('change', state => { if (state === 'active') read(); });
+    return () => { clearInterval(timer); listener.remove(); };
+  }, [ownerEpoch, generation, request]);
+
   return <>
-    <Action label="Зчитати пристрої Multipoint" disabled={pending || !!snapshot.modeIoBusy}
-      onPress={async () => {
-        if (busy.current) return;
-        busy.current = true;
-        setPending(true);
-        try {
-          const sent = await request(snapshot.ownerEpoch, snapshot.generation);
-          setResult(sent ? 'Запит списку надіслано.' : 'Не вдалося надіслати запит списку.');
-        } catch {
-          setResult('Не вдалося надіслати запит списку.');
-        } finally {
-          busy.current = false;
-          setPending(false);
-        }
-      }} />
-    {!!result && !snapshot.multipoint.hosts && (
-      <Text style={styles.text} accessibilityLiveRegion="polite">{result}</Text>
-    )}
+    {manage && snapshot.multipoint.hosts?.value.map(host => {
+      if (host.connected === undefined) return null;
+      const connect = !host.connected;
+      const action = connect ? 'Підключити' : 'Від’єднати';
+      const label = host.label ?? 'Пристрій без назви';
+      return <Action key={host.id} label={`${action}: ${label}`}
+        disabled={pending || !!modeIoBusy || snapshot.multipoint.enabled?.value !== true}
+        onPress={() => {
+          if (busy.current) return;
+          Alert.alert(action, connect ? label : `${label}. Зв’язок із застосунком також може перерватися.`, [
+            { text: 'Скасувати', style: 'cancel' },
+            { text: action, onPress: async () => {
+              if (busy.current) return;
+              busy.current = true;
+              setPending(true);
+              try {
+                const sent = await manage(ownerEpoch, generation, host.id, connect);
+                setResult(sent ? 'Команду надіслано. Статус оновиться після зчитування.'
+                  : 'Команду не виконано. Перевірте актуальний список.');
+              } catch {
+                setResult('Результат невідомий. Перевірте статус у списку.');
+              } finally {
+                busy.current = false;
+                setPending(false);
+              }
+            } },
+          ]);
+        }} />;
+    })}
+    {!!result && <Text style={styles.text} accessibilityLiveRegion="polite">{result}</Text>}
   </>;
 }
 
@@ -766,6 +795,7 @@ function Screens({ port }: { port?: Liberty5UiPort }) {
                 key={`hosts:${snapshot.ownerEpoch}:${snapshot.generation}`}
                 snapshot={snapshot}
                 request={port.bridge.refreshHosts}
+                manage={port.bridge.setHostConnection}
               />
             )}
             {port?.bridge.tryAmbient && (

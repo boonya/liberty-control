@@ -1,6 +1,6 @@
 package com.liberty5control.protocol
 
-internal data class A3957Host(val name: String?, val connected: Boolean)
+internal data class A3957Host(val name: String?, val connected: Boolean, val address: List<Byte> = emptyList())
 
 /** One bounded, ordered multipart observation per stream. Never exposes peer addresses. */
 internal class A3957HostParts(private val now: () -> Long = System::nanoTime) {
@@ -49,7 +49,7 @@ internal class A3957HostParts(private val now: () -> Long = System::nanoTime) {
                 reset()
                 return null
             }
-            devices.add(A3957Host(name, body.octet(cursor + 1) == 1))
+            devices.add(A3957Host(name, body.octet(cursor + 1) == 1, body.copyOfRange(cursor + 2, cursor + 8).toList()))
             cursor = end
         }
         next++

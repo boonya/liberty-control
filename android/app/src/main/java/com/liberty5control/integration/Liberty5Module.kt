@@ -119,6 +119,9 @@ internal class Liberty5Module(
         owner.tryAmbient(mode, epoch, generation) { promise.resolve(it) }
     }
 
+    @ReactMethod fun setHostConnection(epoch: String, generation: Double, id: String, connect: Boolean, promise: Promise) =
+        owner.setHostConnection(epoch, generation, HostId(id), connect) { promise.resolve(it) }
+
     @ReactMethod fun refreshHosts(epoch: String, generation: Double, promise: Promise) =
         owner.refreshHosts(epoch, generation) { promise.resolve(it) }
 

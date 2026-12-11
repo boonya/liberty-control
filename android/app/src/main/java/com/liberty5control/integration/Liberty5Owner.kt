@@ -15,6 +15,8 @@ import com.liberty5control.protocol.compareA3957Modes
 import com.liberty5control.protocol.A3957StatusReader
 import com.liberty5control.protocol.A3957Observation
 import com.liberty5control.protocol.observeA3957State
+import com.liberty5control.protocol.A3957Host
+import com.liberty5control.protocol.hostConnectionRequest
 import com.liberty5control.protocol.hostsRequest
 import com.liberty5control.protocol.stateRequest
 import com.liberty5control.protocol.streamA3957State
@@ -74,6 +76,8 @@ internal class Liberty5Owner(
         var latestMode: ByteArray? = null
         var latestModeNanos = 0L
         var modeIoBusy = false
+        val hostIds = mutableMapOf<List<Byte>, HostId>()
+        var listedHosts = emptyMap<HostId, A3957Host>()
         var waitingForMode: Ambient? = null
         var beforeModeWrite: ByteArray? = null
         var baselineMode: ByteArray? = null
@@ -483,12 +487,23 @@ internal class Liberty5Owner(
     fun refreshHosts(epoch: String, generation: Double, reply: (Boolean) -> Unit) =
         requestLiveObservation(epoch, generation, true, reply)
 
-    private fun requestLiveObservation(epoch: String, generation: Double, hosts: Boolean, reply: (Boolean) -> Unit) =
+    fun setHostConnection(epoch: String, generation: Double, id: HostId, connect: Boolean, reply: (Boolean) -> Unit) =
+        requestLiveObservation(epoch, generation, true, reply, id, connect)
+
+    private fun requestLiveObservation(
+        epoch: String, generation: Double, hosts: Boolean, reply: (Boolean) -> Unit,
+        hostId: HostId? = null, connect: Boolean = false,
+    ) =
         reducer.execute {
             val active = session
             if (active == null || !active.readOnly || active.modeIoBusy ||
                 epoch != state.ownerEpoch || generation != active.generation.toDouble() ||
                 pending != null || state.channel.phase != Phase.READ_ONLY_OBSERVED || accessError() != null
+            ) { reply(false); return@execute }
+            val peer = hostId?.let { active.listedHosts[it] }
+            if (hostId != null && (peer == null || peer.connected == connect ||
+                state.multipoint.enabled?.value != true || peer.address.size != 6 ||
+                peer.address.all { it.toInt() == 0 })
             ) { reply(false); return@execute }
             active.modeIoBusy = true
             publish(state)
@@ -503,9 +518,19 @@ internal class Liberty5Owner(
             worker(io, {
                 devices.resolve(active.id)
                 val permitted = reducer.submit<Boolean> {
-                    !finished && session === active && pending == null && accessError() == null
+                    !finished && session === active && pending == null && accessError() == null &&
+                        (hostId == null || (active.listedHosts[hostId] == peer && state.multipoint.enabled?.value == true))
                 }.get()
-                if (permitted) active.channel.write(if (hosts) hostsRequest() else stateRequest())
+                if (permitted) {
+                    if (peer != null) {
+                        active.channel.write(hostConnectionRequest(peer.address, connect))
+                        TimeUnit.MILLISECONDS.sleep(500)
+                    }
+                    val canRead = reducer.submit<Boolean> {
+                        !finished && session === active && pending == null && accessError() == null
+                    }.get()
+                    if (canRead) active.channel.write(if (hosts) hostsRequest() else stateRequest())
+                }
                 permitted
             }) { result ->
                 if (!finished) {
@@ -583,12 +608,19 @@ internal class Liberty5Owner(
                     }
                     val next = when (observation) {
                         is A3957Observation.Full -> observed(active.id, observation.status, readOnly = true)
-                        is A3957Observation.Hosts -> state.copy(multipoint = state.multipoint.copy(
-                            hostsCapability = Capability.SUPPORTED,
-                            hosts = Observed(observation.devices.mapIndexed { index, device ->
-                                HostDto(HostId("host-$index"), device.name, device.connected)
-                            }, utcMillis()),
-                        ))
+                        is A3957Observation.Hosts -> {
+                            val devices = observation.devices.distinctBy { it.address }
+                            active.hostIds.keys.retainAll(devices.map { it.address }.toSet())
+                            active.listedHosts = devices.associateBy { device ->
+                                active.hostIds.getOrPut(device.address) { HostId(UUID.randomUUID().toString()) }
+                            }
+                            state.copy(multipoint = state.multipoint.copy(
+                                hostsCapability = Capability.SUPPORTED,
+                                hosts = Observed(active.listedHosts.map { (id, device) ->
+                                    HostDto(id, device.name, device.connected)
+                                }, utcMillis()),
+                            ))
+                        }
                         is A3957Observation.Modes -> state.copy(
                             ambient = observation.ambient?.let { Observed(Ambient.valueOf(it.name), utcMillis()) },
                         )
@@ -596,6 +628,8 @@ internal class Liberty5Owner(
                     releaseModeGate(active, next.ambient?.value)
                     publish(next)
                     if (first) {
+                        remembered = active.id
+                        access.execute { runCatching { selection.save(active.nativeKey) } }
                         finish(work, ResultDto.Ok(state))
                     }
                     true

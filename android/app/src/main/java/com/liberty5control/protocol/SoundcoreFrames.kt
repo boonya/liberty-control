@@ -24,6 +24,16 @@ private fun readRequest(group: Byte): ByteArray =
     byteArrayOf(0x08, 0xee.toByte(), 0, 0, 0, group, 0x01, MIN_FRAME_SIZE.toByte(), 0, 0)
         .also { it[it.lastIndex] = it.suffixChecksum(it.lastIndex) }
 
+internal fun hostConnectionRequest(address: List<Byte>, connect: Boolean): ByteArray {
+    require(address.size == 6)
+    val frame = readRequest(0x0b).copyOf(16)
+    frame[6] = if (connect) 0x82.toByte() else 0x81.toByte()
+    frame[7] = frame.size.toByte()
+    address.toByteArray().copyInto(frame, 9)
+    frame[15] = frame.suffixChecksum(15)
+    return frame
+}
+
 /**
  * Offline wire-format fixture only. Do not send: the candidate has no verified
  * device/session provenance, and firmware preservation has not been established.

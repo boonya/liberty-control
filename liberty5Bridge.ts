@@ -106,6 +106,7 @@ export type Liberty5Bridge = {
   tryAmbient?(target: AmbientMode, epoch: string, generation: number): Promise<
     'blocked' | 'stale' | 'used' | 'unchanged' | 'unsupported' | 'sent' | 'unknown'
   >;
+  setHostConnection?(epoch: string, generation: number, id: HostId, connect: boolean): Promise<boolean>;
   refreshHosts?(epoch: string, generation: number): Promise<boolean>;
   refreshAmbient?(epoch: string, generation: number): Promise<boolean>;
   modeDiagnostic?(action: ModeAction, epoch: string, generation: number): Promise<boolean>;

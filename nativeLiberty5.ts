@@ -43,6 +43,9 @@ function createPort(native: NativeLiberty5): Liberty5UiPort {
       tryAmbient: native.tryAmbient
         ? (target, epoch, generation) => native.tryAmbient!(target, epoch, generation)
         : undefined,
+      setHostConnection: native.setHostConnection
+        ? (epoch, generation, id, connect) => native.setHostConnection!(epoch, generation, id, connect)
+        : undefined,
       refreshHosts: native.refreshHosts
         ? (epoch, generation) => native.refreshHosts!(epoch, generation)
         : undefined,
