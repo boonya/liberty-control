@@ -1,6 +1,7 @@
 name: Publish 🚀
 
 on:
+  workflow_dispatch:
   workflow_call:
     inputs:
       ref:
@@ -9,7 +10,7 @@ on:
         description: "Commit to deploy"
 
 concurrency:
-  group: publish-${{ github.ref }}
+  group: publish-${{ inputs.ref || github.sha }}
   cancel-in-progress: false
 
 jobs:
@@ -25,16 +26,15 @@ jobs:
     with:
       ref: ${{ inputs.ref || github.sha }}
 
-  deploy:
-    name: Deploy 🚀
-    needs: build
-    runs-on: ubuntu-latest
-    # Grant GITHUB_TOKEN the permissions required to make a Pages deployment
-    permissions:
-      pages: write # to deploy to Pages
-      id-token: write # to verify the deployment originates from an appropriate source
-    steps:
-      - name: Deploy to GitHub Pages
-        uses: actions/deploy-pages@v5.0.1
-        with:
-          artifact_name: liberty-control
+  # deploy:
+  #   needs: build
+  #   runs-on: ubuntu-latest
+  #   # Grant GITHUB_TOKEN the permissions required to make a Pages deployment
+  #   permissions:
+  #     pages: write # to deploy to Pages
+  #     id-token: write # to verify the deployment originates from an appropriate source
+  #   steps:
+  #     - name: Deploy to GitHub Pages
+  #       uses: actions/deploy-pages@v5.0.1
+  #       with:
+  #         artifact_name: liberty-control

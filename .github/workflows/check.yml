@@ -1,4 +1,4 @@
-name: Code Style and Linting 🔎
+name: Static analysis 🔎
 
 on:
   workflow_dispatch:
@@ -13,7 +13,7 @@ on:
       - main
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ inputs.ref || github.sha }}
   cancel-in-progress: false
 
 jobs:
