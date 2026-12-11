@@ -100,7 +100,7 @@ checks framing and checksum; no frame is sent to hardware.
 
 ## In-app diagnostic: manual use
 
-1. In Liberty 5 Control, select bonded Liberty 5 earbuds and start the **experimental
+1. In Liberty Control, select bonded Liberty 5 earbuds and start the **experimental
    read-only** connection. Wait for observed status. The comparison is not available in
    the device picker before connection, the one-shot probes, or production Connect.
 2. Tap **Зберегти початковий стан** (save baseline). This opts in and uses the latest
@@ -168,7 +168,7 @@ firmware preservation, correlated refresh, or safe retry.
 
 ## Hardware observation
 
-The owner reported that Liberty 5 Control displayed the corresponding mode after switching modes in Soundcore (Android 17, Liberty 5 firmware 3.90). The exact transitions, whether observation required reconnecting, and whether nondefault settings survived were not reported. This verifies read-side display in the observed cases, not writes or settings preservation.
+The owner reported that Liberty Control displayed the corresponding mode after switching modes in Soundcore (Android 17, Liberty 5 firmware 3.90). The exact transitions, whether observation required reconnecting, and whether nondefault settings survived were not reported. This verifies read-side display in the observed cases, not writes or settings preservation.
 
 
 In a subsequent MODE-01 hardware check, the owner reported **no newer
@@ -176,7 +176,7 @@ full state frame after switching ambient mode using an earbud control**.
 This does not show whether a mode-only frame was sent: that build's
 comparison only counted full state frames. The later checks below used an APK with mode-only observation support.
 
-On the APK from `b59c9bb`, the owner reported that switching on the earbuds updated the displayed mode. The comparison screenshot showed Transparency → ANC, no differences in modeled settings, and unchanged wind detection. This is one observed transition on one device; other transitions, nondefault settings, and writes from Liberty 5 Control remain unverified.
+On the APK from `b59c9bb`, the owner reported that switching on the earbuds updated the displayed mode. The comparison screenshot showed Transparency → ANC, no differences in modeled settings, and unchanged wind detection. This is one observed transition on one device; other transitions, nondefault settings, and writes from Liberty Control remain unverified.
 
 The reverse transition (ANC → Transparency) on the same APK also showed no differences in modeled settings and unchanged wind detection. This confirms the read-only comparison in both directions for these observed samples, not app-originated writes or preservation of nondefault settings.
 
@@ -189,7 +189,7 @@ ordered transitions, nondefault settings preservation, or app-originated writes.
 ## First app-triggered hardware trial
 
 With the signed test build from `db1b429`, the owner selected Transparency
-while ANC was active. The earbuds switched and Liberty 5 Control displayed
+while ANC was active. The earbuds switched and Liberty Control displayed
 the command-sent message, but its displayed mode stayed unchanged.
 After disconnecting, the owner independently confirmed in Soundcore that
 Transparency was active and that the checked subsettings were unchanged.

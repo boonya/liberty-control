@@ -32,7 +32,7 @@ internal class Liberty5Module(
     private val sdp = AndroidSdpDiagnostic(context.applicationContext, owner)
     private var detach: (() -> Unit)? = null
 
-    override fun getName() = "Liberty5Control"
+    override fun getName() = "LibertyControl"
 
     override fun initialize() {
         super.initialize()

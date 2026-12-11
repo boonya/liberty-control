@@ -59,7 +59,7 @@ bridge delivery, real-device profile acceptance, or protocol correlation.
 
 ## Physical path and remaining gates
 
-**Picker smoke test passed (owner-reported):** On Android 17, using [APK run 48546000269](https://github.com/boonya/liberty5-control/actions/runs/48546000269) (`dba4075`), the owner granted Bluetooth permission, saw the bonded-device list, selected Liberty 5 (firmware 3.90), and tapped Connect. The app showed «Профіль A3957 не підтверджено», as expected. The subsequent one-shot transport and state probes produced limited hardware evidence; see the [G1 evidence runbook](liberty5-g1-evidence.md).
+**Picker smoke test passed (owner-reported):** On Android 17, using [APK run 48546000269](https://github.com/boonya/liberty-control/actions/runs/48546000269) (`dba4075`), the owner granted Bluetooth permission, saw the bonded-device list, selected Liberty 5 (firmware 3.90), and tapped Connect. The app showed «Профіль A3957 не підтверджено», as expected. The subsequent one-shot transport and state probes produced limited hardware evidence; see the [G1 evidence runbook](liberty5-g1-evidence.md).
 
 The Android picker now exposes an explicit experimental live read-only action.
 Its `readOnlyObserved` phase publishes parsed current-session status without

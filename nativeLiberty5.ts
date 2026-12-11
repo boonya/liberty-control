@@ -121,6 +121,6 @@ function createPort(native: NativeLiberty5): Liberty5UiPort {
   };
 }
 
-const native: NativeLiberty5 | undefined = NativeModules.Liberty5Control;
+const native: NativeLiberty5 | undefined = NativeModules.LibertyControl;
 export const nativeLiberty5Port =
   Platform.OS === 'android' && native ? createPort(native) : undefined;

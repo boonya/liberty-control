@@ -1,11 +1,11 @@
-# Liberty 5 Control
+# Liberty Control
 
 Bare React Native + TypeScript для Android. У меню «Вибрати навушники» можна вибрати сполучений пристрій і явно запустити експериментальне читання стану Liberty 5. Це не керування навушниками і не підтвердження оновлення за запитом. Докладніше: [перевірка G1](docs/liberty5-g1-evidence.md).
 
 ## Android-віджет
 
 На головному екрані Android затисніть порожнє місце → **Віджети** →
-**Liberty 5 Control**. UI віджета описано в JSX через
+**Liberty Control**. UI віджета описано в JSX через
 `react-native-android-widget`; Kotlin надає поточний локальний знімок стану.
 Віджет показує заряд, режим і список Multipoint. За потреби збільште висоту,
 щоб бачити більше пристроїв. Натискання відкриває застосунок. Сам віджет
@@ -25,10 +25,10 @@ Bluetooth не опитує і команд не надсилає. При втр
 Кожен пуш у `main` запускає workflow **Android test APK** у GitHub Actions.
 Локальна збірка та копіювання на NAS не потрібні.
 
-1. Відкрийте [Actions](https://github.com/boonya/liberty5-control/actions/workflows/android-test-apk.yml)
+1. Відкрийте [Actions](https://github.com/boonya/liberty-control/actions/workflows/android-test-apk.yml)
    під акаунтом із доступом до приватного репозиторію.
 2. Виберіть успішний запуск для потрібного коміту й завантажте артефакт
-   **liberty5-control-test-apk** (зберігається 30 днів).
+   **liberty-control-test-apk** (зберігається 30 днів).
 3. Розпакуйте ZIP і встановіть `app-release.apk` (ARM64 + x86-64).
    APK містить JS/Hermes-бандл; запускати Metro або підключатися до сервера не потрібно.
    Це тестова збірка, не APK для публікації.

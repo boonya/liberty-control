@@ -36,7 +36,7 @@ function fixture(snapshot: Snapshot) {
     openControlApp: jest.fn(async () => {}),
     setHostConnection: jest.fn(async () => true),
   };
-  NativeModules.Liberty5Control = native;
+  NativeModules.LibertyControl = native;
   const renderWidget = jest.fn();
   const task = (action: Partial<Parameters<WidgetTaskHandler>[0]> = {}) => libertyWidgetTask({
     widgetInfo: {widgetName: 'LibertyWidgetProvider', widgetId: 7, height: 245, width: 250,
@@ -49,7 +49,7 @@ function fixture(snapshot: Snapshot) {
 }
 
 afterEach(() => {
-  delete NativeModules.Liberty5Control;
+  delete NativeModules.LibertyControl;
 });
 
 test('widget confirms a specific swap and cannot replay a consumed confirmation', async () => {

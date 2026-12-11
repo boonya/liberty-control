@@ -8,7 +8,7 @@ source-backed read request; the other reads without sending any bytes.
 
 ## Optional app evidence: service UUID lookup only
 
-In Liberty 5 Control, open **Вибрати навушники**, select the already-bonded
+In Liberty Control, open **Вибрати навушники**, select the already-bonded
 headset, then tap **Перевірити UUID сервісів (SDP)**. Do not tap Connect as
 part of this check. The app allows one lookup at a time and waits up to
 15 seconds for the selected device's Android UUID broadcast; the app's timeout
@@ -176,7 +176,7 @@ for the candidate framing, model discriminator and parser limitations.
 
 ## Owner: capture only an existing status-view session
 
-1. Use your own already-bonded A3957. Keep Liberty 5 Control closed.
+1. Use your own already-bonded A3957. Keep Liberty Control closed.
    On Android, enable **Bluetooth HCI snoop log** in Developer options
    (use full capture if the phone offers levels); toggle Bluetooth off/on
    to start logging. Disconnect unrelated Bluetooth devices first if

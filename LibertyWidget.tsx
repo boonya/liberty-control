@@ -46,7 +46,7 @@ export function LibertyWidget({snapshot, height, notice, confirmation, remembere
     width: 'match_parent', height: 'match_parent', flexDirection: 'column',
     padding: 8, backgroundColor: '#172554', borderRadius: 16,
   }}>
-    <TextWidget clickAction="OPEN_APP" text="Liberty 5 Control" style={{fontSize: 15, fontWeight: 'bold', color: '#ffffff'}} />
+    <TextWidget clickAction="OPEN_APP" text="Liberty Control" style={{fontSize: 15, fontWeight: 'bold', color: '#ffffff'}} />
     <TextWidget text={connected ? text('Підключено', 'Connected') : connecting
       ? text('Підключення…', 'Connecting…') : text('Не підключено', 'Not connected')} clickAction={connected ? undefined : 'OPEN_APP'} style={detail} />
     {!connected && !connecting && <TextWidget text={remembered ? text('Підключити', 'Connect') : text('Відкрити застосунок', 'Open app')}
@@ -100,7 +100,7 @@ export const libertyWidgetTask: WidgetTaskHandler = async ({
   let notice: string | undefined;
   let remembered: CandidateId | undefined;
   try {
-    const native = NativeModules.Liberty5Control;
+    const native = NativeModules.LibertyControl;
     snapshot = await native.getWidgetSnapshot();
     if (snapshot?.channel.phase === 'idle') {
       // The widget may be the first entry point after a process restart.
