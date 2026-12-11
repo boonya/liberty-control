@@ -1,4 +1,4 @@
-import {planHostAction, sortMultipointHosts} from './multipointHosts';
+import {planHostAction, sortMultipointHosts} from './multipoint-hosts';
 import React, {useEffect, useRef, useState} from 'react';
 import {
   Alert,
@@ -26,9 +26,9 @@ import type {
   A3957StateEvidence,
   SdpEvidence,
   Snapshot,
-} from './liberty5Bridge';
-import {nativeLiberty5Port} from './nativeLiberty5';
-import {isReady, useLiberty5} from './useLiberty5';
+} from './liberty5-bridge';
+import {nativeLiberty5Port} from './native-liberty5';
+import {isReady, useLiberty5} from './use-liberty5';
 
 type Screen = 'home' | 'picker' | 'multipoint';
 const unknown = 'Невідомо';

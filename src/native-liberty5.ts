@@ -15,7 +15,7 @@ import type {
   A3957StateEvidence,
   RememberedSelection,
   Snapshot,
-} from './liberty5Bridge';
+} from './liberty5-bridge';
 
 type NativeLiberty5 = Omit<Liberty5Bridge, 'observeSnapshot'> & {
   lookupSdpServices(id: CandidateId): Promise<Result<SdpEvidence>>;
