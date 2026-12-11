@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - refactor/release-workflow
 
 concurrency:
   group: release-${{ github.sha }}
