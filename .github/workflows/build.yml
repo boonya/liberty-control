@@ -64,7 +64,10 @@ jobs:
           certs=$("$tools/apksigner" verify --verbose --print-certs "$apk")
           echo "$certs"
           grep -Fxq 'Signer #1 certificate SHA-256 digest: c53a81520ddbe1765d4225325e2f3fedc6da67628cc79dfb9b78ee3bf11f5870' <<< "$certs"
-          "$tools/aapt2" dump badging "$apk" | grep -E "^package: name='com\.liberty5control' versionCode='[0-9]+'"
+          badging=$("$tools/aapt2" dump badging "$apk")
+          echo "$badging" | grep -E "^package: name='com\.liberty5control' versionCode='[0-9]+'"
+          version=$(jq -er '.version | select(type == "string" and length > 0)' package.json)
+          grep -Fq "versionName='${version}'" <<< "$badging"
           python3 -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); assert z.getinfo("assets/index.android.bundle").file_size > 0' "$apk"
 
       - name: Upload a Build Artifact
