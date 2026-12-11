@@ -11,10 +11,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: build-${{ inputs.ref || github.sha }}
-  cancel-in-progress: false
-
 jobs:
   apk:
     name: Build an Android APK

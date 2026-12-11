@@ -11,7 +11,7 @@ on:
 
 concurrency:
   group: publish-${{ inputs.ref || github.sha }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   check:
