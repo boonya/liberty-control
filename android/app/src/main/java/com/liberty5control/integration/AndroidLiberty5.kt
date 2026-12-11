@@ -29,8 +29,13 @@ internal class AndroidLiberty5(context: Context) {
                 return true
             }
 
+            override fun loadHistory(): List<String> =
+                prefs.getString("validated_history", null)?.split("\n") ?: super.loadHistory()
+
             override fun save(nativeKey: String) {
-                prefs.edit().putString("validated_native_key", nativeKey).apply()
+                val history = (listOf(nativeKey) + loadHistory()).distinct().take(12)
+                prefs.edit().putString("validated_native_key", nativeKey)
+                    .putString("validated_history", history.joinToString("\n")).apply()
             }
         },
         // No service UUID or correlation rule has been verified on physical A3957 hardware.

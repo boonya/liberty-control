@@ -13,7 +13,7 @@ import type {
 type Command = 'connect' | 'connectReadOnly' | 'disconnect' | 'refresh';
 type List =
   | { kind: 'idle' | 'loading' }
-  | { kind: 'loaded'; candidates: Candidate[]; preferred: Candidate | null }
+  | { kind: 'loaded'; candidates: Candidate[]; preferred: Candidate | null; history: Candidate[] }
   | { kind: 'error'; error: BridgeError };
 type State = {
   snapshot: Snapshot | null;
@@ -58,8 +58,6 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
   let commandCandidate: CandidateId | null = null;
   let commandStart: Snapshot | null = null;
   let rechecking = false;
-  let autoAttempted = false;
-  let autoPending = false;
   const retired = new Set<string>();
 
   function update(patch: Partial<State>) {
@@ -107,33 +105,9 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
       commandError: null,
       ...(commandSuperseded ? { pending: null } : {}),
     });
-    if (!rechecking) maybeAutoConnect();
     // System bond changes can publish a revision without changing the generation.
     if (contextChanged || (source === 'event' && next.channel.phase !== 'readOnlyObserved' && current?.channel.phase === next.channel.phase)) {
       loadList();
-    }
-  }
-
-  async function maybeAutoConnect() {
-    const start = state.snapshot;
-    if (disposed || autoAttempted || autoPending || rechecking || pickerOpen || !bridge.connectReadOnly ||
-        !port.getRememberedSelection || !available(start) ||
-        start.channel.phase !== 'idle' || start.channel.error || state.pending) return;
-    autoPending = true;
-    try {
-      const preferred = await port.getRememberedSelection();
-      if (disposed || pickerOpen || rechecking || state.pending || !available(state.snapshot) ||
-          state.snapshot.channel.phase !== 'idle' ||
-          state.snapshot.ownerEpoch !== start.ownerEpoch || state.snapshot.generation !== start.generation ||
-          preferred.ownerEpoch !== start.ownerEpoch || preferred.generation !== start.generation) return;
-      autoAttempted = true;
-      if (!preferred.candidateId) return;
-      await command('connectReadOnly', preferred.candidateId);
-    } catch {
-      autoAttempted = true;
-      // The manual picker remains available when the remembered target cannot be read.
-    } finally {
-      autoPending = false;
     }
   }
 
@@ -178,7 +152,10 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
         remembered.generation === context.generation
           ? candidates.find(item => item.id === remembered.candidateId) ?? null
           : null;
-      update({ list: { kind: 'loaded', candidates, preferred } });
+      const history = (result.value.history ?? (preferred ? [preferred.id] : []))
+        .map(candidateId => candidates.find(item => item.id === candidateId))
+        .filter((item): item is Candidate => item !== undefined);
+      update({ list: { kind: 'loaded', candidates, preferred, history } });
     } else {
       update({
         list: { kind: 'error', error: { code: 'cancelled', operation: 'list' } },
@@ -206,7 +183,6 @@ function createConsumer(port: Liberty5UiPort, render: (s: State) => void) {
       if (!disposed && id === readId) {
         rechecking = false;
         if (checked) {
-          maybeAutoConnect();
           loadList();
         }
       }

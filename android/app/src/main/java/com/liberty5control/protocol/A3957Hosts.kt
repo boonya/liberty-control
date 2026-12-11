@@ -6,7 +6,8 @@ internal data class A3957Host(val name: String?, val connected: Boolean, val add
 internal class A3957HostParts(private val now: () -> Long = System::nanoTime) {
     private var total = 0
     private var next = 1
-    private var started = 0L
+    var startedAtNanos = 0L
+        private set
     private val devices = mutableListOf<A3957Host>()
 
     private fun reset() {
@@ -23,10 +24,10 @@ internal class A3957HostParts(private val now: () -> Long = System::nanoTime) {
             reset()
             if (count !in 1..16) return null
             total = count
-            started = now()
+            startedAtNanos = now()
         }
         if (count != total || index != next || index !in 1..count ||
-            now() - started > 3_000_000_000L
+            now() - startedAtNanos > 3_000_000_000L
         ) { reset(); return null }
 
         var cursor = 2

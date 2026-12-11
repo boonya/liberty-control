@@ -56,18 +56,22 @@ internal class BondedDevices(private val bluetooth: ClassicBluetooth) {
 
     fun list(): List<BondedCandidate> = listWithSelection(null).first
 
-    /** List and remap against the same system bond view. */
     fun listWithSelection(nativeKey: String?): Pair<List<BondedCandidate>, CandidateId?> =
+        listWithHistory(emptyList(), nativeKey).let { (items, _, preferred) -> items to preferred }
+
+    /** List and remap successful connections against the same system bond view. */
+    fun listWithHistory(nativeKeys: List<String>, preferredKey: String?): Triple<List<BondedCandidate>, List<CandidateId>, CandidateId?> =
         withBondedSnapshot { devices ->
-        devices.map { device ->
-            // Some Android devices report their MAC address instead of a friendly name.
-            val safeLabel = device.label?.trim()?.takeUnless {
-                it.isBlank() || MAC_ADDRESS.containsMatchIn(it) ||
-                    it.contains(device.nativeKey, ignoreCase = true)
-            } ?: "Bluetooth device"
-            BondedCandidate(idsByKey.getValue(device.nativeKey), safeLabel)
-        } to idsByKey[nativeKey]
-    }
+            val candidates = devices.map { device ->
+                val safeLabel = device.label?.trim()?.takeUnless {
+                    it.isBlank() || MAC_ADDRESS.containsMatchIn(it) ||
+                        it.contains(device.nativeKey, ignoreCase = true)
+                } ?: "Bluetooth device"
+                BondedCandidate(idsByKey.getValue(device.nativeKey), safeLabel)
+            }
+            val history = (listOfNotNull(preferredKey) + nativeKeys).mapNotNull { idsByKey[it] }.distinct()
+            Triple(candidates, history, idsByKey[preferredKey])
+        }
 
     /** Recheck a mapped candidate against the live system bond, including on foreground. */
     fun resolve(id: CandidateId): BondedDevice = withBondedSnapshot { devices ->

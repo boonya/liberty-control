@@ -47,7 +47,7 @@ function createPort(native: NativeLiberty5): Liberty5UiPort {
         ? (epoch, generation, id) => native.markThisPhone!(epoch, generation, id)
         : undefined,
       setHostConnection: native.setHostConnection
-        ? (epoch, generation, id, connect) => native.setHostConnection!(epoch, generation, id, connect)
+        ? (epoch, generation, id, connect, secondary) => native.setHostConnection!(epoch, generation, id, connect, secondary)
         : undefined,
       refreshHosts: native.refreshHosts
         ? (epoch, generation) => native.refreshHosts!(epoch, generation)

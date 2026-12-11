@@ -1,10 +1,11 @@
 import React from 'react';
-import { AppState, type AppStateStatus } from 'react-native';
+import { Alert, AppState, type AppStateStatus } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import App from '../App';
 import type {
   BondedCandidates,
   CandidateId,
+  HostId,
   Liberty5UiPort,
   Result,
   SdpEvidence,
@@ -248,7 +249,7 @@ test('matching connection progress comes from snapshots; validation failure perm
   expect(screen.getByText('Час очікування з’єднання або відповіді минув.')).toBeTruthy();
 });
 
-test('displays only validated observations and preserves raw units and unknown values', async () => {
+test('displays only validated observations and shows estimated percentages and unknown values', async () => {
   const fake = fakePort({ ...ready, profile: null });
   render(<App port={fake.port} />);
   expect(screen.queryByText('Керування підключено (A3957)')).toBeNull();
@@ -262,12 +263,12 @@ test('displays only validated observations and preserves raw units and unknown v
     },
   }));
   expect(screen.getByText('Керування підключено (A3957)')).toBeTruthy();
-  expect(screen.getByText('Лівий навушник: 3 / 5 (поділки)')).toBeTruthy();
-  expect(screen.getByText('Правий навушник: 0%')).toBeTruthy();
-  expect(screen.getByText('Футляр: Невідомо')).toBeTruthy();
+  expect(screen.getByLabelText('Лівий навушник: ≈60%')).toBeTruthy();
+  expect(screen.getByLabelText('Правий навушник: 0%')).toBeTruthy();
+  expect(screen.getByLabelText('Футляр: —')).toBeTruthy();
   expect(screen.getByText('Режим звуку: Невідомо')).toBeTruthy();
-  expect(screen.getByText('Multipoint: Невідомо')).toBeTruthy();
-  expect(screen.getByText('Пристрої Multipoint: Невідомо')).toBeTruthy();
+  expect(screen.queryByText('Multipoint: Невідомо')).toBeNull();
+  expect(screen.queryByText('Пристрої Multipoint: Невідомо')).toBeNull();
 
   await act(async () => fake.emit({
     ...initial,
@@ -518,11 +519,11 @@ test('explicit live read-only action shows observations, not Ready or Refresh, a
   expect(connectReadOnly).toHaveBeenCalledWith(candidate.id);
   expect(fake.port.bridge.connect).not.toHaveBeenCalled();
   expect(screen.getByText('Підключено (експериментально)')).toBeTruthy();
-  expect(screen.getByText(/3 \/ 9/)).toBeTruthy();
+  expect(screen.getByText('≈33%')).toBeTruthy();
   expect(screen.queryByText('Керування підключено (A3957)')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Оновити стан' })).toBeNull();
   await act(async () => press('Відключити'));
-  expect(screen.queryByText(/3 \/ 9/)).toBeNull();
+  expect(screen.queryByText('≈33%')).toBeNull();
 });
 
 test('mode comparison is opt-in and renders the sanitized same-session summary', async () => {
@@ -579,4 +580,54 @@ test('mode comparison is opt-in and renders the sanitized same-session summary',
   expect(screen.queryByRole('button', { name: compare })).toBeNull();
   expect(screen.queryByText(/Шумозаглушення → Звичайний/)).toBeNull();
   expect(fake.port.bridge.refresh).not.toHaveBeenCalled();
+});
+
+test('offline history connects explicitly and opens the named connected screen', async () => {
+  const fake = fakePort();
+  const live: Snapshot = {
+    ...initial, generation: 1, revision: 1,
+    channel: {phase: 'readOnlyObserved', candidateId: candidate.id, error: null},
+  };
+  const connectReadOnly = jest.fn(async () => ({ok: true as const, value: live}));
+  fake.port.bridge.listBondedCandidates.mockResolvedValueOnce({
+    ok: true, value: {ownerEpoch: initial.ownerEpoch, generation: 0, candidates: [candidate], history: [candidate.id]},
+  });
+  render(<App port={{...fake.port, bridge: {...fake.port.bridge, connectReadOnly}}} />);
+  await act(async () => press('Сполучити в налаштуваннях Bluetooth'));
+  expect(fake.port.openBluetoothSettings).toHaveBeenCalledTimes(1);
+  const last = await screen.findByRole('button', {name: candidate.label});
+  expect(connectReadOnly).not.toHaveBeenCalled();
+  await act(async () => fireEvent.press(last));
+  expect(connectReadOnly).toHaveBeenCalledWith(candidate.id);
+  expect(await screen.findByRole('header', {name: candidate.label})).toBeTruthy();
+  expect(screen.queryByText('Попередні підключення')).toBeNull();
+});
+
+test('app Multipoint lists the marked phone first and confirms the specific secondary swap', async () => {
+  const phone = {id: 'p' as HostId, label: 'Zulu phone', connected: true, thisPhone: true};
+  const secondary = {id: 's' as HostId, label: 'Bee desktop', connected: true};
+  const target = {id: 't' as HostId, label: 'Apple laptop', connected: false};
+  const live: Snapshot = {
+    ...initial, generation: 1, revision: 1,
+    channel: {phase: 'readOnlyObserved', candidateId: candidate.id, error: null},
+    multipoint: {capability: 'supported', enabled: {value: true, observedAtMs: 1},
+      hostsCapability: 'supported', hosts: {value: [secondary, target, phone], observedAtMs: 1}},
+  };
+  const fake = fakePort(live);
+  const setHostConnection = jest.fn(async () => true);
+  const refreshHosts = jest.fn(async () => true);
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  render(<App port={{...fake.port, bridge: {...fake.port.bridge, refreshHosts, setHostConnection}}} />);
+  await act(async () => press('Multipoint'));
+  expect(screen.getAllByText(/: (не )?підключено$/).map(row => row.props.children)).toEqual([
+    'Zulu phone · Цей телефон: підключено', 'Apple laptop: не підключено', 'Bee desktop: підключено',
+  ]);
+  press('Перемкнути на: Apple laptop');
+  expect(setHostConnection).not.toHaveBeenCalled();
+  expect(alert.mock.calls[0][1]).toContain('Bee desktop');
+  await act(async () => alert.mock.calls[0][2]?.[1].onPress?.());
+  expect(setHostConnection).toHaveBeenCalledTimes(1);
+  expect(setHostConnection).toHaveBeenCalledWith(live.ownerEpoch, live.generation, target.id, true, secondary.id);
+  press('Назад');
+  expect(screen.queryByText('Apple laptop: не підключено')).toBeNull();
 });

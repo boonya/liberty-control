@@ -75,6 +75,7 @@ internal data class Snapshot(
 )
 internal data class BondedList(
     val ownerEpoch: String, val generation: Long, val candidates: List<BondedCandidate>,
+    val history: List<CandidateId> = emptyList(),
 )
 internal data class RememberedSelection(
     val ownerEpoch: String, val generation: Long, val candidateId: CandidateId?,

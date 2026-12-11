@@ -31,6 +31,7 @@ internal object Int01Tests {
         experimentalStateObservation()
         experimentalStateReadTimeout()
         liveReadOnlyObservesAndClears()
+        confirmedMultipointSwap()
         liveModeComparisonIsOptInAndSessionBound()
         ambientTrialCanContinueAfterObservation()
         liveModeUpdatesRequireIdentityAndPreserveUnrelatedObservations()
@@ -199,7 +200,9 @@ internal object Int01Tests {
         failure("notReady", waitFor(owner::refresh))
         failure("busy", waitFor { owner.connect(id, it) })
         failure("busy", waitFor<ResultDto<Unit>> { owner.probeRfcomm(Any(), "live", id, it) })
-        check(socket.writes.isEmpty() && store.value == null)
+        store.saved.waitDone()
+        check(socket.writes.isEmpty() && store.value == key)
+        check(ok(waitFor(owner::list)).history == listOf(id))
         bt.enabled = false
         owner.systemChanged(adapterTurningOff = true)
         socket.closed.waitDone()
@@ -397,6 +400,70 @@ internal object Int01Tests {
         }
     }
 
+    private fun confirmedMultipointSwap() {
+        for (scenario in listOf("success", "phone inactive", "secondary changed", "no vacancy", "partial vacancy")) {
+            val bt = Peer().apply { expectedUuid = diagnosticUuid }
+            val owner = Liberty5Owner(BondedDevices(bt), MemoryStore(), null)
+            val earbud = candidate(owner)
+            val connecting = start<ResultDto<Snapshot>> { owner.connectReadOnly(earbud, it) }
+            val socket = bt.nextSocket()
+            socket.nextWrite()
+            socket.reads.add(response(multipoint = 1))
+            val connected = ok(connecting.await())
+            val before = start<Snapshot> { complete ->
+                owner.observe { if (it.multipoint.hosts != null) complete(it) }
+            }
+            socket.reads.add(hostsFrame(intArrayOf(1, 1, 0)))
+            val hosts = before.await().multipoint.hosts!!.value
+            val phone = hosts.single { it.label == "Phone" }.id
+            val secondary = hosts.single { it.label == "Desktop" }.id
+            val target = hosts.single { it.label == "Laptop" }.id
+            check(waitFor<Boolean> { owner.markThisPhone(connected.ownerEpoch, connected.generation.toDouble(), phone, it) })
+            check(!waitFor<Boolean> { owner.markThisPhone(connected.ownerEpoch, connected.generation.toDouble(), secondary, it) })
+            val switching = start<Boolean> {
+                owner.setHostConnection(connected.ownerEpoch, connected.generation.toDouble(), target, true, secondary, it)
+            }
+            socket.nextWrite()
+            check(socket.lastWrite!![5].toInt() == 0x0b)
+            val latest = when (scenario) {
+                "phone inactive" -> intArrayOf(0, 1, 0)
+                "secondary changed" -> intArrayOf(1, 0, 0)
+                else -> intArrayOf(1, 1, 0)
+            }
+            socket.reads.add(hostsFrame(latest))
+            if (scenario == "phone inactive" || scenario == "secondary changed") {
+                check(!switching.await() && socket.writes.isEmpty())
+            } else {
+                check(socket.writes.poll(5, TimeUnit.SECONDS) == 16)
+                check(socket.lastWrite!![6].toInt() and 255 == 0x81 && socket.lastWrite!![9].toInt() == 2)
+                socket.nextWrite()
+                socket.reads.add(when (scenario) {
+                    "no vacancy" -> hostsFrame(intArrayOf(1, 1, 0))
+                    "partial vacancy" -> hostsFrame(intArrayOf(1, 0, 0), count = 2)
+                    else -> hostsFrame(intArrayOf(1, 0, 0))
+                })
+                if (scenario == "success") {
+                    check(socket.writes.poll(5, TimeUnit.SECONDS) == 16)
+                    check(socket.lastWrite!![6].toInt() and 255 == 0x82 && socket.lastWrite!![9].toInt() == 3)
+                    socket.nextWrite()
+                    socket.reads.add(hostsFrame(intArrayOf(1, 0, 1)))
+                    check(switching.await() && socket.writes.isEmpty())
+                } else check(!switching.await() && socket.writes.isEmpty())
+            }
+            ok(waitFor(owner::disconnect))
+        }
+    }
+
+    private fun hostsFrame(connected: IntArray, count: Int = 1): ByteArray {
+        var body = byteArrayOf(count.toByte(), 1)
+        listOf("Phone", "Desktop", "Laptop").forEachIndexed { index, name ->
+            body += byteArrayOf((8 + name.length).toByte(), connected[index].toByte(), (index + 1).toByte(), 2, 3, 4, 5, 6)
+            body += name.encodeToByteArray()
+        }
+        val data = byteArrayOf(9, -1, 0, 0, 1, 0x0b, 1, (body.size + 10).toByte(), 0) + body
+        return data + data.sumOf { it.toInt() }.toByte()
+    }
+
     private fun liveReadOnlyInitialObservationIsBounded() {
         for (cancel in listOf(true, false)) {
             val bt = Peer().apply { expectedUuid = diagnosticUuid }
@@ -557,6 +624,12 @@ internal object Int01Tests {
     private class MemoryStore : SelectionStore {
         @Volatile var value: String? = null
         val saved = CountDownLatch(1)
+        @Volatile private var phoneTag: String? = null
+        override fun loadPhoneTag(nativeKey: String) = phoneTag
+        override fun savePhoneTag(nativeKey: String, tag: String): Boolean {
+            phoneTag = tag
+            return true
+        }
         override fun load() = value
         override fun save(nativeKey: String) { value = nativeKey; saved.countDown() }
     }

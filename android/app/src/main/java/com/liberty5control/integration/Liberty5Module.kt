@@ -125,11 +125,11 @@ internal class Liberty5Module(
     @ReactMethod fun markThisPhone(epoch: String, generation: Double, id: String, promise: Promise) =
         owner.markThisPhone(epoch, generation, HostId(id)) { promise.resolve(it) }
 
-    @ReactMethod fun setHostConnection(epoch: String, generation: Double, id: String, connect: Boolean, promise: Promise) =
-        owner.setHostConnection(epoch, generation, HostId(id), connect) { promise.resolve(it) }
-
-    @ReactMethod fun widgetSetHostConnection(epoch: String, generation: Double, id: String, connect: Boolean, promise: Promise) =
-        owner.widgetSetHostConnection(epoch, generation, HostId(id), connect) { promise.resolve(it) }
+    @ReactMethod fun setHostConnection(
+        epoch: String, generation: Double, id: String, connect: Boolean, expectedSecondary: String?, promise: Promise,
+    ) = owner.setHostConnection(epoch, generation, HostId(id), connect, expectedSecondary?.let(::HostId)) {
+        promise.resolve(it)
+    }
 
     @ReactMethod fun refreshHosts(epoch: String, generation: Double, promise: Promise) =
         owner.refreshHosts(epoch, generation) { promise.resolve(it) }
@@ -154,6 +154,16 @@ internal class Liberty5Module(
             else -> Permission.UNKNOWN
         }
         owner.permissionRequested(hint) { promise.resolve(null) }
+    }
+
+    @ReactMethod fun openControlApp(promise: Promise) {
+        try {
+            val launch = requireNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
+            context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            promise.resolve(null)
+        } catch (_: RuntimeException) {
+            promise.reject("internal", "Liberty Control could not be opened.")
+        }
     }
 
     @ReactMethod fun openBluetoothSettings(promise: Promise) {
@@ -204,6 +214,7 @@ private fun <T> ResultDto<T>.toWire(wire: (T) -> WritableMap) = map {
 private fun BondedList.toWire() = map {
     putString("ownerEpoch", ownerEpoch)
     integer("generation", generation)
+    putArray("history", history.map { it.value }.toWire())
     putArray("candidates", Arguments.createArray().apply {
         candidates.forEach { candidate ->
             pushMap(map {

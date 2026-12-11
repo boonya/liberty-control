@@ -94,6 +94,7 @@ export type BondedCandidates = {
   ownerEpoch: string;
   generation: number;
   candidates: Candidate[];
+  history?: CandidateId[];
 };
 export type Liberty5Bridge = {
   listBondedCandidates(): Promise<Result<BondedCandidates>>;
@@ -107,7 +108,7 @@ export type Liberty5Bridge = {
     'blocked' | 'stale' | 'used' | 'unchanged' | 'unsupported' | 'sent' | 'unknown'
   >;
   markThisPhone?(epoch: string, generation: number, id: HostId): Promise<boolean>;
-  setHostConnection?(epoch: string, generation: number, id: HostId, connect: boolean): Promise<boolean>;
+  setHostConnection?(epoch: string, generation: number, id: HostId, connect: boolean, expectedSecondary: HostId | null): Promise<boolean>;
   refreshHosts?(epoch: string, generation: number): Promise<boolean>;
   refreshAmbient?(epoch: string, generation: number): Promise<boolean>;
   modeDiagnostic?(action: ModeAction, epoch: string, generation: number): Promise<boolean>;

@@ -19,18 +19,18 @@ function openPicker() {
 test('opens the unavailable picker and returns via its Back button', () => {
   render(<App />);
   expect(
-    screen.getByRole('header', { name: 'Навушники не вибрано' }),
+    screen.getByRole('header', { name: 'Навушники не підключено' }),
   ).toBeTruthy();
 
   openPicker();
   expect(screen.getByRole('header', { name: 'Вибір навушників' })).toBeTruthy();
-  expect(screen.queryByText('Навушники не вибрано')).toBeNull();
+  expect(screen.queryByText('Навушники не підключено')).toBeNull();
   expect(screen.getByText('Керування через Bluetooth поки недоступне.')).toBeTruthy();
   expect(screen.getAllByRole('button')).toHaveLength(1);
 
   fireEvent.press(screen.getByRole('button', { name: 'Назад' }));
   expect(
-    screen.getByRole('header', { name: 'Навушники не вибрано' }),
+    screen.getByRole('header', { name: 'Навушники не підключено' }),
   ).toBeTruthy();
   expect(screen.queryByText('Вибір навушників')).toBeNull();
 });
@@ -54,7 +54,7 @@ test('consumes Android Back in the picker and removes the handler on return', ()
     expect(onBack({ type: 'hardwareBackPress', timeStamp: 0 })).toBe(true);
   });
   expect(
-    screen.getByRole('header', { name: 'Навушники не вибрано' }),
+    screen.getByRole('header', { name: 'Навушники не підключено' }),
   ).toBeTruthy();
   expect(remove).toHaveBeenCalledTimes(1);
 });

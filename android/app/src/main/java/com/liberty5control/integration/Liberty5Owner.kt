@@ -35,6 +35,7 @@ import java.util.concurrent.TimeUnit
 internal interface SelectionStore {
     fun load(): String?
     fun save(nativeKey: String)
+    fun loadHistory(): List<String> = listOfNotNull(load())
     fun loadPhoneTag(nativeKey: String): String? = null
     fun savePhoneTag(nativeKey: String, tag: String): Boolean = false
 }
@@ -79,6 +80,9 @@ internal class Liberty5Owner(
         var latestModeNanos = 0L
         var modeIoBusy = false
         val hostIds = mutableMapOf<List<Byte>, HostId>()
+        var hostRevision = 0L
+        var hostStartedAtNanos = 0L
+        var fullHostsSafe = false
         var listedHosts = emptyMap<HostId, A3957Host>()
         var phoneTag: String? = null
         var waitingForMode: Ambient? = null
@@ -114,6 +118,7 @@ internal class Liberty5Owner(
         val bluetooth: BluetoothAccess,
         val candidates: List<BondedCandidate> = emptyList(),
         val preferred: CandidateId? = null,
+        val history: List<CandidateId> = emptyList(),
         val failure: String? = null,
     )
 
@@ -170,7 +175,7 @@ internal class Liberty5Owner(
                 val code = accessError() ?: probe.failure
                 if (code != null) reply(failed(code, Operation.LIST))
                 else if (generation != state.generation) reply(failed("cancelled", Operation.LIST))
-                else reply(ResultDto.Ok(BondedList(epoch, generation, probe.candidates)))
+                else reply(ResultDto.Ok(BondedList(epoch, generation, probe.candidates, probe.history)))
             }
         }
     }
@@ -500,7 +505,7 @@ internal class Liberty5Owner(
                 state.channel.phase != Phase.READ_ONLY_OBSERVED || accessError() != null
             ) { reply(false); return@execute }
             val peer = active.listedHosts[id]
-            if (peer == null || !peer.connected || peer.address.size != 6 ||
+            if (peer == null || !peer.connected || active.phoneTag != null || peer.address.size != 6 ||
                 peer.address.all { it.toInt() == 0 }
             ) { reply(false); return@execute }
             val tag = phoneTag(active.nativeKey, peer.address)
@@ -528,30 +533,113 @@ internal class Liberty5Owner(
             HostDto(id, device.name, device.connected, isThisPhone(active, device))
         }
 
-    fun setHostConnection(epoch: String, generation: Double, id: HostId, connect: Boolean, reply: (Boolean) -> Unit) =
-        requestLiveObservation(epoch, generation, true, reply, id, connect)
+    /** One transaction shared by both surfaces. Never retry a write or evict an unconfirmed peer. */
+    fun setHostConnection(
+        epoch: String, generation: Double, id: HostId, connect: Boolean,
+        expectedSecondary: HostId?, reply: (Boolean) -> Unit,
+    ) = reducer.execute {
+        val active = session
+        if (active == null || !active.readOnly || active.modeIoBusy || active.waitingForMode != null ||
+            epoch != state.ownerEpoch || generation != active.generation.toDouble() ||
+            pending != null || state.channel.phase != Phase.READ_ONLY_OBSERVED || accessError() != null
+        ) { reply(false); return@execute }
 
-    fun widgetSetHostConnection(epoch: String, generation: Double, id: HostId, connect: Boolean, reply: (Boolean) -> Unit) =
-        requestLiveObservation(epoch, generation, true, reply, id, connect, protectPhone = true)
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        fun live() = session === active && pending == null && accessError() == null &&
+            System.nanoTime() < deadline
+        fun safeHosts(): Map<HostId, A3957Host>? = active.listedHosts.takeIf { hosts ->
+            live() && active.fullHostsSafe && state.multipoint.enabled?.value == true &&
+                hosts.values.count { it.connected } in 1..2 &&
+                hosts.values.count { it.connected && isThisPhone(active, it) } == 1
+        }
+        active.modeIoBusy = true
+        publish(state)
+        var finished = false
+        val timer = reducer.schedule({
+            if (!finished) {
+                finished = true
+                if (session === active) invalidate(BridgeError("timeout", Operation.MONITOR))
+                reply(false)
+            }
+        }, 10, TimeUnit.SECONDS)
+        worker(io, transaction@{
+            // The protocol has no request ID. Use only a newly assembled full list after
+            // each request, never cached UI state or a partial multipart list.
+            fun observeHosts(): Long? {
+                devices.resolve(active.id)
+                val requestedAt = reducer.submit<Long?> { if (live()) System.nanoTime() else null }.get()
+                    ?: return null
+                active.channel.write(hostsRequest())
+                val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+                while (System.nanoTime() < until) {
+                    val revision = reducer.submit<Long> {
+                        if (!live()) -1L
+                        else if (active.hostRevision > 0 && active.hostStartedAtNanos - requestedAt >= 0) active.hostRevision
+                        else 0L
+                    }.get()
+                    if (revision < 0) return null
+                    if (revision > 0) return revision
+                    TimeUnit.MILLISECONDS.sleep(30)
+                }
+                return null
+            }
+            fun write(revision: Long, peerId: HostId, turnOn: Boolean, check: (Map<HostId, A3957Host>) -> Boolean): Boolean {
+                devices.resolve(active.id)
+                val peer = reducer.submit<A3957Host?> {
+                    val hosts = safeHosts()
+                    if (active.hostRevision != revision || hosts == null || !check(hosts)) null
+                    else hosts[peerId]?.takeIf { !isThisPhone(active, it) && it.connected != turnOn }
+                }.get() ?: return false
+                active.channel.write(hostConnectionRequest(peer.address, turnOn))
+                TimeUnit.MILLISECONDS.sleep(500)
+                return true
+            }
+            val initial = observeHosts() ?: return@transaction false
+            fun eligible(hosts: Map<HostId, A3957Host>): Boolean {
+                val target = hosts[id] ?: return false
+                if (isThisPhone(active, target) || target.connected == connect) return false
+                val secondary = hosts.entries.singleOrNull { it.value.connected && !isThisPhone(active, it.value) }?.key
+                return if (connect) secondary == expectedSecondary else expectedSecondary == null && secondary == id
+            }
+            val beforeAction = if (connect && expectedSecondary != null) {
+                if (!write(initial, expectedSecondary, false, ::eligible)) return@transaction false
+                observeHosts() ?: return@transaction false
+            } else initial
+            val sent = if (connect) {
+                write(beforeAction, id, true) { hosts ->
+                    hosts.values.count { it.connected } == 1 &&
+                        (expectedSecondary == null || hosts[expectedSecondary]?.connected == false)
+                }
+            } else write(beforeAction, id, false, ::eligible)
+            if (!sent) return@transaction false
+            val confirmed = observeHosts() ?: return@transaction false
+            reducer.submit<Boolean> {
+                val hosts = safeHosts()
+                active.hostRevision == confirmed && hosts != null && hosts[id]?.connected == connect &&
+                    (expectedSecondary == null || hosts[expectedSecondary]?.connected == false)
+            }.get()
+        }) { result ->
+            if (!finished) {
+                finished = true
+                timer.cancel(false)
+                if (session === active) {
+                    if (result.isFailure) invalidate(BridgeError(failureCode(result.exceptionOrNull()!!), Operation.MONITOR))
+                    else {
+                        active.modeIoBusy = false
+                        publish(state)
+                    }
+                }
+                reply(session === active && result.getOrDefault(false))
+            }
+        }
+    }
 
-    private fun requestLiveObservation(
-        epoch: String, generation: Double, hosts: Boolean, reply: (Boolean) -> Unit,
-        hostId: HostId? = null, connect: Boolean = false, protectPhone: Boolean = false,
-    ) =
+    private fun requestLiveObservation(epoch: String, generation: Double, hosts: Boolean, reply: (Boolean) -> Unit) =
         reducer.execute {
             val active = session
             if (active == null || !active.readOnly || active.modeIoBusy ||
                 epoch != state.ownerEpoch || generation != active.generation.toDouble() ||
                 pending != null || state.channel.phase != Phase.READ_ONLY_OBSERVED || accessError() != null
-            ) { reply(false); return@execute }
-            fun phoneActive() = active.listedHosts.values.any { it.connected && isThisPhone(active, it) }
-            fun widgetHostAllowed() = phoneActive() &&
-                (!connect || active.listedHosts.values.count { it.connected } < 2)
-            if (protectPhone && !widgetHostAllowed()) { reply(false); return@execute }
-            val peer = hostId?.let { active.listedHosts[it] }
-            if (hostId != null && (peer == null || peer.connected == connect || (!connect && isThisPhone(active, peer)) ||
-                state.multipoint.enabled?.value != true || peer.address.size != 6 ||
-                peer.address.all { it.toInt() == 0 })
             ) { reply(false); return@execute }
             active.modeIoBusy = true
             publish(state)
@@ -566,21 +654,9 @@ internal class Liberty5Owner(
             worker(io, {
                 devices.resolve(active.id)
                 val permitted = reducer.submit<Boolean> {
-                    !finished && session === active && pending == null && accessError() == null &&
-                        (hostId == null || (active.listedHosts[hostId] == peer && peer != null &&
-                            (!protectPhone || (widgetHostAllowed() && !isThisPhone(active, peer))) &&
-                            (connect || !isThisPhone(active, peer)) && state.multipoint.enabled?.value == true))
+                    !finished && session === active && pending == null && accessError() == null
                 }.get()
-                if (permitted) {
-                    if (peer != null) {
-                        active.channel.write(hostConnectionRequest(peer.address, connect))
-                        TimeUnit.MILLISECONDS.sleep(500)
-                    }
-                    val canRead = reducer.submit<Boolean> {
-                        !finished && session === active && pending == null && accessError() == null
-                    }.get()
-                    if (canRead) active.channel.write(if (hosts) hostsRequest() else stateRequest())
-                }
+                if (permitted) active.channel.write(if (hosts) hostsRequest() else stateRequest())
                 permitted
             }) { result ->
                 if (!finished) {
@@ -660,6 +736,10 @@ internal class Liberty5Owner(
                         is A3957Observation.Full -> observed(active.id, observation.status, readOnly = true)
                         is A3957Observation.Hosts -> {
                             val devices = observation.devices.distinctBy { it.address }
+                            active.hostRevision++
+                            active.hostStartedAtNanos = observation.startedAtNanos
+                            active.fullHostsSafe = devices.size == observation.devices.size &&
+                                devices.all { it.address.size == 6 && it.address.any { byte -> byte.toInt() != 0 } }
                             active.hostIds.keys.retainAll(devices.map { it.address }.toSet())
                             active.listedHosts = devices.associateBy { device ->
                                 active.hostIds.getOrPut(device.address) { HostId(UUID.randomUUID().toString()) }
@@ -758,8 +838,10 @@ internal class Liberty5Owner(
         val snapshot = devices.readAccess()
         if (!snapshot.connectGranted || snapshot.adapter != AdapterAccess.ON) Probe(snapshot)
         else {
-            val (items, preferred) = devices.listWithSelection(runCatching { selection.load() }.getOrNull())
-            Probe(snapshot, items, preferred)
+            val lastKey = runCatching { selection.load() }.getOrNull()
+            val keys = runCatching { selection.loadHistory() }.getOrDefault(emptyList())
+            val (items, history, preferred) = devices.listWithHistory(keys, lastKey)
+            Probe(snapshot, items, preferred, history)
         }
     }) { result ->
         done(result.getOrElse {

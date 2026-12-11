@@ -1,3 +1,4 @@
+import {planHostAction, sortMultipointHosts} from './multipointHosts';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -29,7 +30,7 @@ import type {
 import { nativeLiberty5Port } from './nativeLiberty5';
 import { isReady, useLiberty5 } from './useLiberty5';
 
-type Screen = 'home' | 'picker';
+type Screen = 'home' | 'picker' | 'multipoint';
 const unknown = 'Невідомо';
 
 const errorMessage: Record<ErrorCode, string> = {
@@ -79,52 +80,59 @@ function Reading({ label, value }: { label: string; value: string }) {
   return <Text style={styles.text}>{`${label}: ${value}`}</Text>;
 }
 
-function batteryLabel(reading: BatteryReading | null | undefined) {
-  if (!reading) {
-    return unknown;
-  }
-  return reading.scale === 'percent'
-    ? `${reading.value}%`
-    : `${reading.value} / ${reading.max} (поділки)`;
+function BatteryIcon({ label, reading, kind }: {
+  label: string;
+  reading?: BatteryReading | null;
+  kind: 'left' | 'right' | 'case';
+}) {
+  const ratio = !reading ? null : reading.scale === 'steps'
+    ? (reading.max > 0 ? reading.value / reading.max : null)
+    : reading.value / 100;
+  const percent = ratio === null ? null : Math.round(Math.max(0, Math.min(1, ratio)) * 100);
+  const value = percent === null ? '—' :
+    `${reading?.scale === 'steps' && percent > 0 && percent < 100 ? '≈' : ''}${percent}%`;
+  const shape = kind === 'case' ? batteryStyles.case : batteryStyles.bud;
+  return (
+    <View accessible accessibilityLabel={`${label}: ${value}`} style={batteryStyles.row}>
+      <View style={[batteryStyles.icon, shape, kind === 'right' && batteryStyles.mirror]}>
+        {percent !== null && <View style={[batteryStyles.fill, {height: `${percent}%`}]} />}
+        {kind === 'case' && <View style={batteryStyles.seam} />}
+      </View>
+      <View>
+        <Text style={styles.text}>{label}</Text>
+        <Text style={styles.text}>{value}</Text>
+      </View>
+    </View>
+  );
 }
+
+const batteryStyles = StyleSheet.create({
+  row: {flexDirection: 'row', alignItems: 'center', gap: 12},
+  icon: {height: 32, overflow: 'hidden', borderWidth: 2, borderColor: '#7890a8', backgroundColor: '#e5edf5'},
+  bud: {width: 19, borderTopLeftRadius: 10, borderTopRightRadius: 10, borderBottomLeftRadius: 9, borderBottomRightRadius: 4},
+  mirror: {transform: [{scaleX: -1}]},
+  case: {width: 38, borderRadius: 9},
+  fill: {position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: '#31b783'},
+  seam: {position: 'absolute', top: 8, left: 0, right: 0, borderTopWidth: 1, borderColor: '#7890a8'},
+});
 
 function Observations({ snapshot }: { snapshot: Snapshot }) {
   const battery = snapshot.battery?.value;
   const ambient = snapshot.ambient?.value;
-  const { multipoint } = snapshot;
-  const hosts = multipoint.hosts?.value;
-  let multipointStatus =
-    multipoint.capability === 'unsupported' ? 'Не підтримується' : unknown;
-  if (multipoint.enabled !== null) {
-    multipointStatus = multipoint.enabled.value ? 'Увімкнено' : 'Вимкнено';
-  }
-  let hostsStatus =
-    multipoint.hostsCapability === 'unsupported' ? 'Не підтримуються' : unknown;
   const ambientLabels = {
     normal: 'Звичайний',
     anc: 'ANC',
     transparency: 'Прозорість',
   };
-  if (hosts) {
-    hostsStatus = hosts.length
-      ? hosts.map(host => {
-          const label = (host.label ?? 'Пристрій без назви') + (host.thisPhone ? ' · Цей телефон' : '');
-          return host.connected === undefined ? label
-            : label + (host.connected ? ' · підключено' : ' · не підключено');
-        }).join('\n')
-      : 'Немає';
-  }
   return (
     <View style={styles.readings}>
-      <Reading label="Лівий навушник" value={batteryLabel(battery?.left)} />
-      <Reading label="Правий навушник" value={batteryLabel(battery?.right)} />
-      <Reading label="Футляр" value={batteryLabel(battery?.case)} />
+      <BatteryIcon label="Лівий навушник" reading={battery?.left} kind="left" />
+      <BatteryIcon label="Правий навушник" reading={battery?.right} kind="right" />
+      <BatteryIcon label="Футляр" reading={battery?.case} kind="case" />
       <Reading
         label="Режим звуку"
         value={ambient ? ambientLabels[ambient] : unknown}
       />
-      <Reading label="Multipoint" value={multipointStatus} />
-      <Reading label="Пристрої Multipoint" value={hostsStatus} />
     </View>
   );
 }
@@ -594,8 +602,42 @@ function MultipointHostsRequest({ snapshot, request, manage, mark }: {
     return () => { clearInterval(timer); listener.remove(); };
   }, [ownerEpoch, generation, request]);
 
+  const hosts = sortMultipointHosts(snapshot.multipoint.hosts?.value ?? []);
+  const enabled = snapshot.multipoint.enabled?.value;
   return <>
-    {mark && snapshot.multipoint.hosts?.value.filter(host => host.connected && !host.thisPhone).map(host => (
+    <Reading label="Multipoint" value={enabled === undefined ? unknown : enabled ? 'Увімкнено' : 'Вимкнено'} />
+    {!hosts.length && <Reading label="Пристрої Multipoint"
+      value={snapshot.multipoint.hosts ? 'Немає' : unknown} />}
+    {hosts.map(host => {
+      const label = host.label ?? 'Пристрій без назви';
+      const status = host.connected === undefined ? unknown : host.connected ? 'підключено' : 'не підключено';
+      const plan = planHostAction(hosts, host);
+      return <View key={host.id}>
+        <Reading label={label + (host.thisPhone ? ' · Цей телефон' : '')} value={status} />
+        {manage && plan && enabled === true &&
+          <Action label={`${plan.secondary ? 'Перемкнути на' : plan.connect ? 'Підключити' : 'Від’єднати'}: ${label}`}
+            disabled={pending || !!modeIoBusy || !!snapshot.awaitingMode}
+            onPress={() => Alert.alert('Підтвердити зміну Multipoint?',
+              plan.secondary ? `Від’єднати ${plan.secondary.label ?? 'пристрій без назви'} і підключити ${label}?` : label, [
+              {text: 'Скасувати', style: 'cancel'},
+              {text: 'Підтвердити', onPress: async () => {
+                if (busy.current) return;
+                busy.current = true;
+                setPending(true);
+                try {
+                  const confirmed = await manage(ownerEpoch, generation, host.id, plan.connect, plan.secondary?.id ?? null);
+                  setResult(confirmed ? 'Зміну Multipoint підтверджено.' : 'Зміну Multipoint не підтверджено. Перевірте список.');
+                } catch {
+                  setResult('Зміну Multipoint не підтверджено. Перевірте список.');
+                } finally {
+                  busy.current = false;
+                  setPending(false);
+                }
+              }},
+            ])} />}
+      </View>;
+    })}
+    {mark && !hosts.some(host => host.thisPhone) && hosts.filter(host => host.connected).map(host => (
       <Action key={`mark:${host.id}`} label={`Це мій телефон: ${host.label ?? 'Пристрій без назви'}`}
         disabled={pending || !!modeIoBusy}
         onPress={() => Alert.alert('Позначити як цей телефон?', 'Застосунок блокуватиме від’єднання цього пристрою.', [
@@ -616,35 +658,6 @@ function MultipointHostsRequest({ snapshot, request, manage, mark }: {
           } },
         ])} />
     ))}
-    {manage && snapshot.multipoint.hosts?.value.map(host => {
-      if (host.connected === undefined || (host.thisPhone && host.connected)) return null;
-      const connect = !host.connected;
-      const action = connect ? 'Підключити' : 'Від’єднати';
-      const label = host.label ?? 'Пристрій без назви';
-      return <Action key={host.id} label={`${action}: ${label}`}
-        disabled={pending || !!modeIoBusy || snapshot.multipoint.enabled?.value !== true}
-        onPress={() => {
-          if (busy.current) return;
-          Alert.alert(action, connect ? label : `${label}. Зв’язок із застосунком також може перерватися.`, [
-            { text: 'Скасувати', style: 'cancel' },
-            { text: action, onPress: async () => {
-              if (busy.current) return;
-              busy.current = true;
-              setPending(true);
-              try {
-                const sent = await manage(ownerEpoch, generation, host.id, connect);
-                setResult(sent ? 'Команду надіслано. Статус оновиться після зчитування.'
-                  : 'Команду не виконано. Перевірте актуальний список.');
-              } catch {
-                setResult('Результат невідомий. Перевірте статус у списку.');
-              } finally {
-                busy.current = false;
-                setPending(false);
-              }
-            } },
-          ]);
-        }} />;
-    })}
     {!!result && <Text style={styles.text} accessibilityLiveRegion="polite">{result}</Text>}
   </>;
 }
@@ -738,7 +751,7 @@ function Screens({ port }: { port?: Liberty5UiPort }) {
     epoch: string;
     port: Liberty5UiPort;
   } | null>(null);
-  const consumer = useLiberty5(port, screen === 'picker');
+  const consumer = useLiberty5(port, true);
   const { snapshot, commandError, pending, list, uiError } = consumer.state;
   const selected =
     selection?.port === port && selection?.epoch === snapshot?.ownerEpoch
@@ -746,7 +759,7 @@ function Screens({ port }: { port?: Liberty5UiPort }) {
       : list.kind === 'loaded' ? list.preferred : null;
 
   useEffect(() => {
-    if (screen !== 'picker') {
+    if (screen === 'home') {
       return;
     }
     const subscription = BackHandler.addEventListener(
@@ -762,6 +775,10 @@ function Screens({ port }: { port?: Liberty5UiPort }) {
   const readOnly = snapshot?.channel.phase === 'readOnlyObserved' &&
     snapshot.channel.candidateId !== null && snapshot.channel.error === null &&
     snapshot.bluetooth.permission === 'granted' && snapshot.bluetooth.adapter === 'on';
+  useEffect(() => {
+    if (readOnly) setScreen(previous => previous === 'picker' ? 'home' : previous);
+    else setScreen(previous => previous === 'multipoint' ? 'home' : previous);
+  }, [readOnly]);
   const ready = snapshot !== null && isReady(snapshot);
   const activeId = snapshot?.channel.candidateId;
   const listedDevice =
@@ -789,15 +806,15 @@ function Screens({ port }: { port?: Liberty5UiPort }) {
       phase === 'connecting' ||
       phase === 'validating' ||
       pending === 'connect' || pending === 'connectReadOnly');
-  const homeTitle = selected || activeId ? 'Керування навушниками' : 'Навушники не вибрано';
+  const homeTitle = readOnly || ready ? activeLabel ?? 'Liberty 5' : 'Навушники не підключено';
 
   return (
     <SafeAreaView style={styles.safeArea}>
       <ScrollView contentContainerStyle={styles.content}>
         <Text accessibilityRole="header" style={styles.title}>
-          {screen === 'picker' ? 'Вибір навушників' : homeTitle}
+          {screen === 'multipoint' ? 'Multipoint' : screen === 'picker' ? 'Вибір навушників' : homeTitle}
         </Text>
-        {activeLabel !== undefined && <Text style={styles.text}>{activeLabel}</Text>}
+        {screen === 'picker' && activeLabel !== undefined && <Text style={styles.text}>{activeLabel}</Text>}
         {progress && (
           <Text style={styles.text} accessibilityLiveRegion="polite">
             {progress}
@@ -808,19 +825,11 @@ function Screens({ port }: { port?: Liberty5UiPort }) {
             {errorMessage[error.code]}
           </Text>
         )}
-        {readOnly && snapshot && (
+        {readOnly && snapshot && screen !== 'multipoint' && (
           <>
             <Text style={styles.text}>Підключено (експериментально)</Text>
             <Observations snapshot={snapshot} />
-            {port?.bridge.refreshHosts && (
-              <MultipointHostsRequest
-                key={`hosts:${snapshot.ownerEpoch}:${snapshot.generation}`}
-                snapshot={snapshot}
-                request={port.bridge.refreshHosts}
-                manage={port.bridge.setHostConnection}
-                mark={port.bridge.markThisPhone}
-              />
-            )}
+            {port?.bridge.refreshHosts && <Action label="Multipoint" onPress={() => setScreen('multipoint')} />}
             {port?.bridge.tryAmbient && (
               <ExperimentalAmbient
                 key={`trial:${snapshot.ownerEpoch}:${snapshot.generation}`}
@@ -851,16 +860,38 @@ function Screens({ port }: { port?: Liberty5UiPort }) {
             />
           </>
         )}
-        {canDisconnect && (
+        {canDisconnect && screen !== 'multipoint' && (
           <Action
             label={readOnly || pending === 'connectReadOnly' ? 'Відключити' : 'Відключити керування'}
             onPress={consumer.disconnect}
             disabled={pending === 'disconnect'}
           />
         )}
-        {screen === 'home' ? (
+        {screen === 'multipoint' && readOnly && snapshot && port?.bridge.refreshHosts && <>
+          <Action label="Назад" onPress={() => setScreen('home')} />
+          <MultipointHostsRequest
+            key={`hosts:${snapshot.ownerEpoch}:${snapshot.generation}`}
+            snapshot={snapshot}
+            request={port.bridge.refreshHosts}
+            manage={port.bridge.setHostConnection}
+            mark={port.bridge.markThisPhone}
+          />
+        </>}
+        {screen === 'home' && !readOnly && <>
+          {!ready && <>
+            <Action label="Сполучити в налаштуваннях Bluetooth" onPress={() => consumer.access('bluetooth')}
+              disabled={!port || consumer.state.accessBusy} />
+            {list.kind === 'loaded' && list.history.length > 0 && <>
+              <Text style={styles.text}>Попередні підключення</Text>
+              {list.history.map(item => <Action key={item.id} label={item.label}
+                onPress={() => port?.bridge.connectReadOnly ? consumer.connectReadOnly(item.id) : consumer.connect(item.id)}
+                disabled={phase !== 'idle' || pending !== null} />)}
+            </>}
+            {uiError === 'settings' && <Text style={styles.text}>Не вдалося відкрити налаштування.</Text>}
+          </>}
           <Action label="Вибрати навушники" onPress={() => setScreen('picker')} />
-        ) : (
+        </>}
+        {screen === 'picker' && (
           <>
             <Picker
               consumer={consumer}

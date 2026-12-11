@@ -63,10 +63,37 @@ bridge delivery, real-device profile acceptance, or protocol correlation.
 
 The Android picker now exposes an explicit experimental live read-only action.
 Its `readOnlyObserved` phase publishes parsed current-session status without
-setting the validated profile, persisting selection or state, or opening the
-refresh gate. Production Connect remains gated. On Android 17 / firmware 3.90, the
+setting the validated profile or opening the production refresh gate. The
+app stores only native references to successful connections, not their status;
+unbonded devices are omitted from the app’s history. Production Connect remains gated. On Android 17 / firmware 3.90, the
 owner confirmed that the experimental view showed status and cleared its
 fields on Disconnect. See the [G1 evidence runbook](liberty5-g1-evidence.md)
 for the displayed values and outstanding field cross-checks, later
 updates, Bluetooth-off and reconnect checks. This result does not open
 the correlated refresh or [mutation](liberty5-mode01.md) gate.
+
+
+### App and home-screen widget
+
+Open **Multipoint** from the connected app to mark the active phone and see
+the phone first, followed by the other hosts alphabetically. In the app and
+widget, choosing a disconnected host when both slots are occupied previews
+which secondary will be disconnected. Confirmation authorizes only that
+specific change. The native owner requires a newly observed complete list
+with the marked phone still active; it sends at most one disconnect for that
+secondary, requires another list confirming the vacancy, then sends at most
+one connect and checks a final list. It never writes a phone disconnection
+or retries a host write. If the second step fails, the old secondary may
+remain disconnected. The protocol has no request ID, so this uses fresh
+observations of topology, not a correlated hardware acknowledgement.
+
+When offline, the app offers Android Bluetooth settings for pairing and
+shows previously successful connections. The widget offers an explicit
+reconnect to the last successfully observed, still-bonded device when
+Bluetooth is available, otherwise it opens the app. Neither surface
+automatically reconnects.
+
+Before shipping, verify these actions on a physical Android launcher and
+Liberty 5: mark the actual phone, exercise a successful two-slot swap and an
+unavailable target, check the phone remains connected, resize the widget, and
+verify the offline fallback with Bluetooth disabled or the device unbonded.

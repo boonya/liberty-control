@@ -96,7 +96,7 @@ internal sealed interface A3957Observation {
     val modeBlock: ByteArray?
 
     data class Full(val status: A3957Status, override val modeBlock: ByteArray) : A3957Observation
-    data class Hosts(val devices: List<A3957Host>) : A3957Observation {
+    data class Hosts(val devices: List<A3957Host>, val startedAtNanos: Long) : A3957Observation {
         override val modeBlock: ByteArray? = null
     }
     data class Modes(val ambient: A3957Ambient?, override val modeBlock: ByteArray) : A3957Observation
@@ -136,7 +136,7 @@ internal fun streamA3957State(
                     observations.add(A3957Observation.Full(status, body.copyOfRange(119, 126)))
                 }
                 HOSTS_COMMAND -> if (identified && includeModeUpdates) {
-                    hosts.accept(body)?.let { observations.add(A3957Observation.Hosts(it)) }
+                    hosts.accept(body)?.let { observations.add(A3957Observation.Hosts(it, hosts.startedAtNanos)) }
                 }
                 MODE_UPDATE_COMMAND -> if (identified && includeModeUpdates) {
                     // The pinned A3957 v2 handler decodes these seven bytes at body offset zero.
