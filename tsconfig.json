@@ -6,9 +6,7 @@
     ]
   },
   "include": [
-    "App.tsx",
-    "LibertyWidget.tsx",
-    "__tests__/**/*.tsx"
+    "src/**/*"
   ],
   "exclude": [
     "node_modules"
