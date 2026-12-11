@@ -1,7 +1,7 @@
 // Wire DTOs shared with INT-01. IDs are opaque and scoped to an owner epoch.
-export type CandidateId = string & { readonly __candidateId: unique symbol };
-export type HostId = string & { readonly __hostId: unique symbol };
-export type Candidate = { id: CandidateId; label: string };
+export type CandidateId = string & {readonly __candidateId: unique symbol};
+export type HostId = string & {readonly __hostId: unique symbol};
+export type Candidate = {id: CandidateId; label: string};
 export type Permission = 'unknown' | 'granted' | 'denied' | 'blocked';
 export type Adapter = 'unknown' | 'unavailable' | 'off' | 'on';
 export type Phase =
@@ -29,12 +29,22 @@ export type ErrorCode =
   | 'internal';
 export type BridgeError = {
   code: ErrorCode;
-  operation: 'list' | 'connect' | 'connectReadOnly' | 'disconnect' | 'refresh' | 'monitor' | 'sdp' | 'rfcommProbe' | 'a3957StateProbe' | 'a3957PassiveProbe';
+  operation:
+    | 'list'
+    | 'connect'
+    | 'connectReadOnly'
+    | 'disconnect'
+    | 'refresh'
+    | 'monitor'
+    | 'sdp'
+    | 'rfcommProbe'
+    | 'a3957StateProbe'
+    | 'a3957PassiveProbe';
 };
-export type Observed<T> = { value: T; observedAtMs: number };
+export type Observed<T> = {value: T; observedAtMs: number};
 export type BatteryReading =
-  | { scale: 'percent'; value: number }
-  | { scale: 'steps'; value: number; max: number };
+  | {scale: 'percent'; value: number}
+  | {scale: 'steps'; value: number; max: number};
 export type Battery = {
   left: BatteryReading | null;
   right: BatteryReading | null;
@@ -42,7 +52,12 @@ export type Battery = {
 };
 export type AmbientMode = 'normal' | 'anc' | 'transparency';
 export type Capability = 'unknown' | 'supported' | 'unsupported';
-export type Host = { id: HostId; label: string | null; connected?: boolean; thisPhone?: boolean };
+export type Host = {
+  id: HostId;
+  label: string | null;
+  connected?: boolean;
+  thisPhone?: boolean;
+};
 export type Multipoint = {
   capability: Capability;
   enabled: Observed<boolean> | null;
@@ -57,11 +72,14 @@ export type ModeSetting =
   | 'wind_suppression'
   | 'transportation_profile';
 export type ModeDiagnostic =
-  | { kind: 'baselineSaved' }
-  | { kind: 'noNewerFrame' }
+  | {kind: 'baselineSaved'}
+  | {kind: 'noNewerFrame'}
   | {
       kind: 'inconclusive';
-      reason: 'wrong_length' | 'unsupported_encoding' | 'opaque_sensitivity_changed';
+      reason:
+        | 'wrong_length'
+        | 'unsupported_encoding'
+        | 'opaque_sensitivity_changed';
     }
   | {
       kind: 'compared';
@@ -75,13 +93,13 @@ export type Snapshot = {
   ownerEpoch: string;
   generation: number;
   revision: number;
-  bluetooth: { permission: Permission; adapter: Adapter };
+  bluetooth: {permission: Permission; adapter: Adapter};
   channel: {
     phase: Phase;
     candidateId: CandidateId | null;
     error: BridgeError | null;
   };
-  profile: { model: 'A3957'; validatedAtMs: number } | null;
+  profile: {model: 'A3957'; validatedAtMs: number} | null;
   battery: Observed<Battery> | null;
   ambient: Observed<AmbientMode> | null;
   modeIoBusy?: boolean;
@@ -89,7 +107,7 @@ export type Snapshot = {
   multipoint: Multipoint;
   modeDiagnostic?: ModeDiagnostic | null;
 };
-export type Result<T> = { ok: true; value: T } | { ok: false; error: BridgeError };
+export type Result<T> = {ok: true; value: T} | {ok: false; error: BridgeError};
 export type BondedCandidates = {
   ownerEpoch: string;
   generation: number;
@@ -104,14 +122,38 @@ export type Liberty5Bridge = {
   connectReadOnly?(id: CandidateId): Promise<Result<Snapshot>>;
   disconnectControl(): Promise<Result<Snapshot>>;
   refresh(): Promise<Result<Snapshot>>;
-  tryAmbient?(target: AmbientMode, epoch: string, generation: number): Promise<
-    'blocked' | 'stale' | 'used' | 'unchanged' | 'unsupported' | 'sent' | 'unknown'
+  tryAmbient?(
+    target: AmbientMode,
+    epoch: string,
+    generation: number,
+  ): Promise<
+    | 'blocked'
+    | 'stale'
+    | 'used'
+    | 'unchanged'
+    | 'unsupported'
+    | 'sent'
+    | 'unknown'
   >;
-  markThisPhone?(epoch: string, generation: number, id: HostId): Promise<boolean>;
-  setHostConnection?(epoch: string, generation: number, id: HostId, connect: boolean, expectedSecondary: HostId | null): Promise<boolean>;
+  markThisPhone?(
+    epoch: string,
+    generation: number,
+    id: HostId,
+  ): Promise<boolean>;
+  setHostConnection?(
+    epoch: string,
+    generation: number,
+    id: HostId,
+    connect: boolean,
+    expectedSecondary: HostId | null,
+  ): Promise<boolean>;
   refreshHosts?(epoch: string, generation: number): Promise<boolean>;
   refreshAmbient?(epoch: string, generation: number): Promise<boolean>;
-  modeDiagnostic?(action: ModeAction, epoch: string, generation: number): Promise<boolean>;
+  modeDiagnostic?(
+    action: ModeAction,
+    epoch: string,
+    generation: number,
+  ): Promise<boolean>;
 };
 
 export type SdpEvidence = {
@@ -120,8 +162,8 @@ export type SdpEvidence = {
   channelMapping: 'unverified';
 };
 
-export type RfcommEvidence = { outcome: 'connectedAndClosed' };
-export type A3957StateEvidence = { outcome: 'validA3957StateObserved' };
+export type RfcommEvidence = {outcome: 'connectedAndClosed'};
+export type A3957StateEvidence = {outcome: 'validA3957StateObserved'};
 
 // UI-only companion to the bridge contract, scoped to the current bonded list.
 export type RememberedSelection = {
@@ -140,7 +182,10 @@ export type Liberty5UiPort = {
     cancel(requestId: string): void;
   };
   a3957StateDiagnostic?: {
-    run(id: CandidateId, requestId: string): Promise<Result<A3957StateEvidence>>;
+    run(
+      id: CandidateId,
+      requestId: string,
+    ): Promise<Result<A3957StateEvidence>>;
     cancel(requestId: string): void;
   };
   a3957PassiveDiagnostic?: Liberty5UiPort['a3957StateDiagnostic'];

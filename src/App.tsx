@@ -1,5 +1,5 @@
 import {planHostAction, sortMultipointHosts} from './multipointHosts';
-import React, { useEffect, useRef, useState } from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {
   Alert,
   AppState,
@@ -11,7 +11,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import {SafeAreaProvider, SafeAreaView} from 'react-native-safe-area-context';
 import type {
   AmbientMode,
   BatteryReading,
@@ -27,8 +27,8 @@ import type {
   SdpEvidence,
   Snapshot,
 } from './liberty5Bridge';
-import { nativeLiberty5Port } from './nativeLiberty5';
-import { isReady, useLiberty5 } from './useLiberty5';
+import {nativeLiberty5Port} from './nativeLiberty5';
+import {isReady, useLiberty5} from './useLiberty5';
 
 type Screen = 'home' | 'picker' | 'multipoint';
 const unknown = 'Невідомо';
@@ -65,10 +65,10 @@ function Action({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ disabled, selected }}
+      accessibilityState={{disabled, selected}}
       disabled={disabled}
       onPress={onPress}
-      android_ripple={{ color: '#4338ca' }}
+      android_ripple={{color: '#4338ca'}}
       style={[styles.button, disabled && styles.buttonDisabled]}
     >
       <Text style={styles.buttonLabel}>{label}</Text>
@@ -76,26 +76,49 @@ function Action({
   );
 }
 
-function Reading({ label, value }: { label: string; value: string }) {
+function Reading({label, value}: {label: string; value: string}) {
   return <Text style={styles.text}>{`${label}: ${value}`}</Text>;
 }
 
-function BatteryIcon({ label, reading, kind }: {
+function BatteryIcon({
+  label,
+  reading,
+  kind,
+}: {
   label: string;
   reading?: BatteryReading | null;
   kind: 'left' | 'right' | 'case';
 }) {
-  const ratio = !reading ? null : reading.scale === 'steps'
-    ? (reading.max > 0 ? reading.value / reading.max : null)
-    : reading.value / 100;
-  const percent = ratio === null ? null : Math.round(Math.max(0, Math.min(1, ratio)) * 100);
-  const value = percent === null ? '—' :
-    `${reading?.scale === 'steps' && percent > 0 && percent < 100 ? '≈' : ''}${percent}%`;
+  const ratio = !reading
+    ? null
+    : reading.scale === 'steps'
+      ? reading.max > 0
+        ? reading.value / reading.max
+        : null
+      : reading.value / 100;
+  const percent =
+    ratio === null ? null : Math.round(Math.max(0, Math.min(1, ratio)) * 100);
+  const value =
+    percent === null
+      ? '—'
+      : `${reading?.scale === 'steps' && percent > 0 && percent < 100 ? '≈' : ''}${percent}%`;
   const shape = kind === 'case' ? batteryStyles.case : batteryStyles.bud;
   return (
-    <View accessible accessibilityLabel={`${label}: ${value}`} style={batteryStyles.row}>
-      <View style={[batteryStyles.icon, shape, kind === 'right' && batteryStyles.mirror]}>
-        {percent !== null && <View style={[batteryStyles.fill, {height: `${percent}%`}]} />}
+    <View
+      accessible
+      accessibilityLabel={`${label}: ${value}`}
+      style={batteryStyles.row}
+    >
+      <View
+        style={[
+          batteryStyles.icon,
+          shape,
+          kind === 'right' && batteryStyles.mirror,
+        ]}
+      >
+        {percent !== null && (
+          <View style={[batteryStyles.fill, {height: `${percent}%`}]} />
+        )}
         {kind === 'case' && <View style={batteryStyles.seam} />}
       </View>
       <View>
@@ -108,15 +131,40 @@ function BatteryIcon({ label, reading, kind }: {
 
 const batteryStyles = StyleSheet.create({
   row: {flexDirection: 'row', alignItems: 'center', gap: 12},
-  icon: {height: 32, overflow: 'hidden', borderWidth: 2, borderColor: '#7890a8', backgroundColor: '#e5edf5'},
-  bud: {width: 19, borderTopLeftRadius: 10, borderTopRightRadius: 10, borderBottomLeftRadius: 9, borderBottomRightRadius: 4},
+  icon: {
+    height: 32,
+    overflow: 'hidden',
+    borderWidth: 2,
+    borderColor: '#7890a8',
+    backgroundColor: '#e5edf5',
+  },
+  bud: {
+    width: 19,
+    borderTopLeftRadius: 10,
+    borderTopRightRadius: 10,
+    borderBottomLeftRadius: 9,
+    borderBottomRightRadius: 4,
+  },
   mirror: {transform: [{scaleX: -1}]},
   case: {width: 38, borderRadius: 9},
-  fill: {position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: '#31b783'},
-  seam: {position: 'absolute', top: 8, left: 0, right: 0, borderTopWidth: 1, borderColor: '#7890a8'},
+  fill: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: '#31b783',
+  },
+  seam: {
+    position: 'absolute',
+    top: 8,
+    left: 0,
+    right: 0,
+    borderTopWidth: 1,
+    borderColor: '#7890a8',
+  },
 });
 
-function Observations({ snapshot }: { snapshot: Snapshot }) {
+function Observations({snapshot}: {snapshot: Snapshot}) {
   const battery = snapshot.battery?.value;
   const ambient = snapshot.ambient?.value;
   const ambientLabels = {
@@ -127,7 +175,11 @@ function Observations({ snapshot }: { snapshot: Snapshot }) {
   return (
     <View style={styles.readings}>
       <BatteryIcon label="Лівий навушник" reading={battery?.left} kind="left" />
-      <BatteryIcon label="Правий навушник" reading={battery?.right} kind="right" />
+      <BatteryIcon
+        label="Правий навушник"
+        reading={battery?.right}
+        kind="right"
+      />
       <BatteryIcon label="Футляр" reading={battery?.case} kind="case" />
       <Reading
         label="Режим звуку"
@@ -147,7 +199,9 @@ function SdpDiagnostic({
   disabled: boolean;
 }) {
   const running = useRef(false);
-  const [state, setState] = useState<Result<SdpEvidence> | 'running' | null>(null);
+  const [state, setState] = useState<Result<SdpEvidence> | 'running' | null>(
+    null,
+  );
   async function run() {
     if (disabled || running.current) {
       return;
@@ -157,7 +211,7 @@ function SdpDiagnostic({
     try {
       setState(await lookup(id));
     } catch {
-      setState({ ok: false, error: { code: 'internal', operation: 'sdp' } });
+      setState({ok: false, error: {code: 'internal', operation: 'sdp'}});
     } finally {
       running.current = false;
     }
@@ -167,11 +221,15 @@ function SdpDiagnostic({
     return (
       <View>
         <Text style={styles.text}>{label}</Text>
-        {uuids?.map(uuid => (
-          <Text key={uuid} style={styles.text} selectable>{uuid}</Text>
+        {uuids?.map((uuid) => (
+          <Text key={uuid} style={styles.text} selectable>
+            {uuid}
+          </Text>
         ))}
         {!uuids?.length && (
-          <Text style={styles.text}>{uuids ? 'Список порожній.' : 'Список недоступний.'}</Text>
+          <Text style={styles.text}>
+            {uuids ? 'Список порожній.' : 'Список недоступний.'}
+          </Text>
         )}
       </View>
     );
@@ -189,21 +247,28 @@ function SdpDiagnostic({
           Очікуємо список UUID від Android…
         </Text>
       )}
-      {state && state !== 'running' && (state.ok ? (
-        <View style={styles.readings} accessibilityLiveRegion="polite">
-          {showUuids('Кеш Android до запиту', state.value.cachedUuids)}
-          {showUuids('UUID від Android після запиту (можуть бути з кешу)', state.value.observedUuids)}
-          <Text style={styles.text}>Відповідність UUID каналу RFCOMM не підтверджено.</Text>
-        </View>
-      ) : (
-        <Text style={styles.text} accessibilityLiveRegion="polite">
-          {state.error.code === 'timeout'
-            ? 'Android не надав список UUID за 15 секунд.'
-            : state.error.code === 'transportFailure'
-              ? 'Android не зміг запустити пошук UUID.'
-              : errorMessage[state.error.code]}
-        </Text>
-      ))}
+      {state &&
+        state !== 'running' &&
+        (state.ok ? (
+          <View style={styles.readings} accessibilityLiveRegion="polite">
+            {showUuids('Кеш Android до запиту', state.value.cachedUuids)}
+            {showUuids(
+              'UUID від Android після запиту (можуть бути з кешу)',
+              state.value.observedUuids,
+            )}
+            <Text style={styles.text}>
+              Відповідність UUID каналу RFCOMM не підтверджено.
+            </Text>
+          </View>
+        ) : (
+          <Text style={styles.text} accessibilityLiveRegion="polite">
+            {state.error.code === 'timeout'
+              ? 'Android не надав список UUID за 15 секунд.'
+              : state.error.code === 'transportFailure'
+                ? 'Android не зміг запустити пошук UUID.'
+                : errorMessage[state.error.code]}
+          </Text>
+        ))}
     </>
   );
 }
@@ -217,16 +282,20 @@ function RfcommDiagnostic({
   mode = 'transport',
 }: {
   id: CandidateId;
-  diagnostic: NonNullable<Liberty5UiPort['rfcommDiagnostic' | 'a3957StateDiagnostic']>;
+  diagnostic: NonNullable<
+    Liberty5UiPort['rfcommDiagnostic' | 'a3957StateDiagnostic']
+  >;
   mode?: 'transport' | 'request' | 'passive';
   disabled: boolean;
 }) {
   const stateProbe = mode !== 'transport';
   const passive = mode === 'passive';
   const request = useRef<string | null>(null);
-  const [state, setState] = useState<Result<RfcommEvidence | A3957StateEvidence> | 'running' | null>(null);
+  const [state, setState] = useState<
+    Result<RfcommEvidence | A3957StateEvidence> | 'running' | null
+  >(null);
   useEffect(() => {
-    const listener = AppState.addEventListener('change', next => {
+    const listener = AppState.addEventListener('change', (next) => {
       if (next !== 'active' && request.current !== null) {
         diagnostic.cancel(request.current);
       }
@@ -252,7 +321,17 @@ function RfcommDiagnostic({
     try {
       result = await diagnostic.run(id, token);
     } catch {
-      result = { ok: false, error: { code: 'internal', operation: passive ? 'a3957PassiveProbe' : stateProbe ? 'a3957StateProbe' : 'rfcommProbe' } };
+      result = {
+        ok: false,
+        error: {
+          code: 'internal',
+          operation: passive
+            ? 'a3957PassiveProbe'
+            : stateProbe
+              ? 'a3957StateProbe'
+              : 'rfcommProbe',
+        },
+      };
     }
     if (request.current === token) {
       request.current = null;
@@ -266,23 +345,44 @@ function RfcommDiagnostic({
         {passive
           ? 'Лише для ваших сполучених Liberty 5: слухаємо стан A3957 до 10 секунд на окремому RFCOMM-з’єднанні, не надсилаючи даних застосунку.'
           : stateProbe
-          ? 'Лише для ваших сполучених Liberty 5: одна спроба RFCOMM і один запит читання стану A3957, до 10 секунд. Стан може надійти без запиту.'
-          : 'Лише для ваших сполучених Liberty 5: одна спроба RFCOMM без обміну даними застосунку, до 10 секунд. Може коротко встановити Bluetooth-з’єднання.'}
+            ? 'Лише для ваших сполучених Liberty 5: одна спроба RFCOMM і один запит читання стану A3957, до 10 секунд. Стан може надійти без запиту.'
+            : 'Лише для ваших сполучених Liberty 5: одна спроба RFCOMM без обміну даними застосунку, до 10 секунд. Може коротко встановити Bluetooth-з’єднання.'}
       </Text>
-      <Text style={styles.text} selectable>0cf12d31-fac3-4553-bd80-d6832e7b3957</Text>
+      <Text style={styles.text} selectable>
+        0cf12d31-fac3-4553-bd80-d6832e7b3957
+      </Text>
       <Action
-        label={passive ? "Запустити пасивне спостереження стану A3957" : stateProbe ? "Запустити експериментальне читання стану A3957" : "Запустити експериментальну перевірку RFCOMM"}
+        label={
+          passive
+            ? 'Запустити пасивне спостереження стану A3957'
+            : stateProbe
+              ? 'Запустити експериментальне читання стану A3957'
+              : 'Запустити експериментальну перевірку RFCOMM'
+        }
         onPress={run}
         disabled={disabled || state === 'running'}
       />
       {state === 'running' && (
         <>
-          <Text style={styles.text} accessibilityLiveRegion="polite">{stateProbe ? "Шукаємо коректний стан A3957…" : "Перевіряємо лише транспорт RFCOMM…"}</Text>
-          <Action label={passive ? "Скасувати пасивне спостереження A3957" : stateProbe ? "Скасувати читання стану A3957" : "Скасувати перевірку RFCOMM"} onPress={() => {
-            if (request.current !== null) {
-              diagnostic.cancel(request.current);
+          <Text style={styles.text} accessibilityLiveRegion="polite">
+            {stateProbe
+              ? 'Шукаємо коректний стан A3957…'
+              : 'Перевіряємо лише транспорт RFCOMM…'}
+          </Text>
+          <Action
+            label={
+              passive
+                ? 'Скасувати пасивне спостереження A3957'
+                : stateProbe
+                  ? 'Скасувати читання стану A3957'
+                  : 'Скасувати перевірку RFCOMM'
             }
-          }} />
+            onPress={() => {
+              if (request.current !== null) {
+                diagnostic.cancel(request.current);
+              }
+            }}
+          />
         </>
       )}
       {state && state !== 'running' && (
@@ -294,16 +394,17 @@ function RfcommDiagnostic({
                 : 'Отримано коректний стан A3957. Його зв’язок із запитом не підтверджено. З’єднання закрито.'
               : 'RFCOMM-з’єднання відкрито й закрито. Протокол A3957 не перевірено.'
             : stateProbe
-              ? 'Коректний стан A3957 не підтверджено. ' + (state.error.code === 'timeout'
-                ? passive
-                  ? 'Спроба не завершилася за 10 секунд. Це не виключає надходження стану без запиту.'
-                  : 'Спроба не завершилася за 10 секунд.'
-                : errorMessage[state.error.code])
+              ? 'Коректний стан A3957 не підтверджено. ' +
+                (state.error.code === 'timeout'
+                  ? passive
+                    ? 'Спроба не завершилася за 10 секунд. Це не виключає надходження стану без запиту.'
+                    : 'Спроба не завершилася за 10 секунд.'
+                  : errorMessage[state.error.code])
               : state.error.code === 'timeout'
-              ? 'Перевірка RFCOMM не завершилася за 10 секунд.'
-              : state.error.code === 'transportFailure'
-                ? 'Не вдалося відкрити або закрити RFCOMM-з’єднання.'
-                : errorMessage[state.error.code]}
+                ? 'Перевірка RFCOMM не завершилася за 10 секунд.'
+                : state.error.code === 'transportFailure'
+                  ? 'Не вдалося відкрити або закрити RFCOMM-з’єднання.'
+                  : errorMessage[state.error.code]}
         </Text>
       )}
     </View>
@@ -321,11 +422,13 @@ function Picker({
   selected: Candidate | null;
   onSelect: (candidate: Candidate) => void;
 }) {
-  const { state, access, reload, connect, connectReadOnly } = consumer;
-  const { snapshot, list, accessBusy } = state;
+  const {state, access, reload, connect, connectReadOnly} = consumer;
+  const {snapshot, list, accessBusy} = state;
   if (!port) {
     return (
-      <Text style={styles.text}>Керування через Bluetooth поки недоступне.</Text>
+      <Text style={styles.text}>
+        Керування через Bluetooth поки недоступне.
+      </Text>
     );
   }
   if (state.uiError === 'snapshot') {
@@ -339,7 +442,7 @@ function Picker({
   if (!snapshot) {
     return <Text style={styles.text}>Перевіряємо стан Bluetooth…</Text>;
   }
-  const { adapter, permission } = snapshot.bluetooth;
+  const {adapter, permission} = snapshot.bluetooth;
   if (adapter === 'unavailable') {
     return <Text style={styles.text}>{errorMessage.adapterUnavailable}</Text>;
   }
@@ -364,7 +467,11 @@ function Picker({
             : 'Потрібен дозвіл Bluetooth для перегляду сполучених пристроїв.'}
         </Text>
         <Action
-          label={permission === 'denied' ? 'Повторити запит дозволу' : 'Надати дозвіл Bluetooth'}
+          label={
+            permission === 'denied'
+              ? 'Повторити запит дозволу'
+              : 'Надати дозвіл Bluetooth'
+          }
           onPress={() => access('permission')}
           disabled={accessBusy}
         />
@@ -414,19 +521,20 @@ function Picker({
       </>
     );
   }
-  const selection = list.candidates.find(item => item.id === selected?.id);
+  const selection = list.candidates.find((item) => item.id === selected?.id);
   const channelWorking =
     snapshot.channel.phase === 'connecting' ||
     snapshot.channel.phase === 'validating' ||
     snapshot.channel.phase === 'disconnecting';
-  const actionsDisabled = channelWorking || state.pending !== null || accessBusy;
+  const actionsDisabled =
+    channelWorking || state.pending !== null || accessBusy;
   const retry =
     snapshot.channel.error?.operation === 'connect' ||
     state.commandError?.operation === 'connect';
   return (
     <>
       <Text style={styles.text}>Сполучені пристрої</Text>
-      {list.candidates.map(item => (
+      {list.candidates.map((item) => (
         <Action
           key={item.id}
           label={item.label}
@@ -504,7 +612,12 @@ const modeSettingNames: Record<ModeSetting, string> = {
   transportation_profile: 'транспортний профіль',
 };
 
-function ExperimentalAmbient({snapshot, run, refresh, disabled}: {
+function ExperimentalAmbient({
+  snapshot,
+  run,
+  refresh,
+  disabled,
+}: {
   snapshot: Snapshot;
   run: NonNullable<Liberty5UiPort['bridge']['tryAmbient']>;
   refresh?: Liberty5UiPort['bridge']['refreshAmbient'];
@@ -515,69 +628,123 @@ function ExperimentalAmbient({snapshot, run, refresh, disabled}: {
   const locked = pending || snapshot.modeIoBusy || !!snapshot.awaitingMode;
   const [result, setResult] = useState('');
   const targets: [AmbientMode, string][] = [
-    ['anc', 'Шумозаглушення'], ['transparency', 'Прозорість'], ['normal', 'Звичайний'],
+    ['anc', 'Шумозаглушення'],
+    ['transparency', 'Прозорість'],
+    ['normal', 'Звичайний'],
   ];
 
   function confirm(target: AmbientMode, label: string) {
     if (busy.current || locked || disabled) return;
     busy.current = true;
-    Alert.alert('Експериментальне перемикання',
-      `Увімкнути «${label}»? Команда може змінити підналаштування. Лише одна спроба, без повторів.`, [
-        {text: 'Скасувати', style: 'cancel', onPress: () => { busy.current = false; }},
-        {text: 'Перемкнути', onPress: async () => {
-          setPending(true);
-          try {
-            const outcome = await run(target, snapshot.ownerEpoch, snapshot.generation);
-            setResult({
-              blocked: 'Команду заблоковано: стан змінився або з’єднання не готове.',
-              stale: 'Команду не надіслано: стан застарів. Натисніть «Оновити стан».',
-              used: 'Очікуємо спостереження вибраного режиму.',
-              unchanged: 'Цей режим уже активний. Команду не надіслано.',
-              unsupported: 'Команду не надіслано: блок налаштувань не підтримується.',
-              sent: 'Команду надіслано. Застосування й збереження налаштувань не підтверджено.',
-              unknown: 'Результат невідомий. Не повторюйте команду — звірте стан у Soundcore.',
-            }[outcome]);
-          } catch {
-            setResult('Результат невідомий. Не повторюйте команду — звірте стан у Soundcore.');
-          } finally {
-            setPending(false);
+    Alert.alert(
+      'Експериментальне перемикання',
+      `Увімкнути «${label}»? Команда може змінити підналаштування. Лише одна спроба, без повторів.`,
+      [
+        {
+          text: 'Скасувати',
+          style: 'cancel',
+          onPress: () => {
             busy.current = false;
-          }
-        }},
-      ], {cancelable: false});
+          },
+        },
+        {
+          text: 'Перемкнути',
+          onPress: async () => {
+            setPending(true);
+            try {
+              const outcome = await run(
+                target,
+                snapshot.ownerEpoch,
+                snapshot.generation,
+              );
+              setResult(
+                {
+                  blocked:
+                    'Команду заблоковано: стан змінився або з’єднання не готове.',
+                  stale:
+                    'Команду не надіслано: стан застарів. Натисніть «Оновити стан».',
+                  used: 'Очікуємо спостереження вибраного режиму.',
+                  unchanged: 'Цей режим уже активний. Команду не надіслано.',
+                  unsupported:
+                    'Команду не надіслано: блок налаштувань не підтримується.',
+                  sent: 'Команду надіслано. Застосування й збереження налаштувань не підтверджено.',
+                  unknown:
+                    'Результат невідомий. Не повторюйте команду — звірте стан у Soundcore.',
+                }[outcome],
+              );
+            } catch {
+              setResult(
+                'Результат невідомий. Не повторюйте команду — звірте стан у Soundcore.',
+              );
+            } finally {
+              setPending(false);
+              busy.current = false;
+            }
+          },
+        },
+      ],
+      {cancelable: false},
+    );
   }
 
-  return <>
-    <Text style={styles.text}>Експериментальне перемикання</Text>
-    {snapshot.awaitingMode && (
-      <Text style={styles.text}>Очікуємо нового спостереження вибраного режиму.</Text>
-    )}
-    {targets.map(([target, label]) => (
-      <Action key={target} label={label} onPress={() => confirm(target, label)}
-        disabled={disabled || locked || snapshot.ambient?.value === target} />
-    ))}
-    {refresh && (
-      <Action label="Оновити стан" disabled={disabled || pending || !!snapshot.modeIoBusy}
-        onPress={async () => {
-          if (busy.current) return;
-          busy.current = true;
-          setPending(true);
-          try {
-            const sent = await refresh(snapshot.ownerEpoch, snapshot.generation);
-            setResult(sent ? 'Запит стану надіслано.' : 'Не вдалося надіслати запит стану.');
-          } catch {
-            setResult('Не вдалося надіслати запит стану.');
-          } finally {
-            busy.current = false;
-            setPending(false);
-          }
-        }} />
-    )}
-    {!!result && <Text style={styles.text} accessibilityLiveRegion="polite">{result}</Text>}
-  </>;
+  return (
+    <>
+      <Text style={styles.text}>Експериментальне перемикання</Text>
+      {snapshot.awaitingMode && (
+        <Text style={styles.text}>
+          Очікуємо нового спостереження вибраного режиму.
+        </Text>
+      )}
+      {targets.map(([target, label]) => (
+        <Action
+          key={target}
+          label={label}
+          onPress={() => confirm(target, label)}
+          disabled={disabled || locked || snapshot.ambient?.value === target}
+        />
+      ))}
+      {refresh && (
+        <Action
+          label="Оновити стан"
+          disabled={disabled || pending || !!snapshot.modeIoBusy}
+          onPress={async () => {
+            if (busy.current) return;
+            busy.current = true;
+            setPending(true);
+            try {
+              const sent = await refresh(
+                snapshot.ownerEpoch,
+                snapshot.generation,
+              );
+              setResult(
+                sent
+                  ? 'Запит стану надіслано.'
+                  : 'Не вдалося надіслати запит стану.',
+              );
+            } catch {
+              setResult('Не вдалося надіслати запит стану.');
+            } finally {
+              busy.current = false;
+              setPending(false);
+            }
+          }}
+        />
+      )}
+      {!!result && (
+        <Text style={styles.text} accessibilityLiveRegion="polite">
+          {result}
+        </Text>
+      )}
+    </>
+  );
 }
 
-function MultipointHostsRequest({ snapshot, request, manage, mark }: {
+function MultipointHostsRequest({
+  snapshot,
+  request,
+  manage,
+  mark,
+}: {
   snapshot: Snapshot;
   request: NonNullable<Liberty5UiPort['bridge']['refreshHosts']>;
   manage?: Liberty5UiPort['bridge']['setHostConnection'];
@@ -586,80 +753,164 @@ function MultipointHostsRequest({ snapshot, request, manage, mark }: {
   const busy = useRef(false);
   const [result, setResult] = useState('');
   const [pending, setPending] = useState(false);
-  const { ownerEpoch, generation, modeIoBusy } = snapshot;
+  const {ownerEpoch, generation, modeIoBusy} = snapshot;
   const latest = useRef(snapshot);
   latest.current = snapshot;
 
   useEffect(() => {
     const read = () => {
-      if (AppState.currentState === 'background' || AppState.currentState === 'inactive' ||
-          busy.current || latest.current.modeIoBusy) return;
+      if (
+        AppState.currentState === 'background' ||
+        AppState.currentState === 'inactive' ||
+        busy.current ||
+        latest.current.modeIoBusy
+      )
+        return;
       request(ownerEpoch, generation).catch(() => {});
     };
     read();
     const timer = setInterval(read, 10000);
-    const listener = AppState.addEventListener('change', state => { if (state === 'active') read(); });
-    return () => { clearInterval(timer); listener.remove(); };
+    const listener = AppState.addEventListener('change', (state) => {
+      if (state === 'active') read();
+    });
+    return () => {
+      clearInterval(timer);
+      listener.remove();
+    };
   }, [ownerEpoch, generation, request]);
 
   const hosts = sortMultipointHosts(snapshot.multipoint.hosts?.value ?? []);
   const enabled = snapshot.multipoint.enabled?.value;
-  return <>
-    <Reading label="Multipoint" value={enabled === undefined ? unknown : enabled ? 'Увімкнено' : 'Вимкнено'} />
-    {!hosts.length && <Reading label="Пристрої Multipoint"
-      value={snapshot.multipoint.hosts ? 'Немає' : unknown} />}
-    {hosts.map(host => {
-      const label = host.label ?? 'Пристрій без назви';
-      const status = host.connected === undefined ? unknown : host.connected ? 'підключено' : 'не підключено';
-      const plan = planHostAction(hosts, host);
-      return <View key={host.id}>
-        <Reading label={label + (host.thisPhone ? ' · Цей телефон' : '')} value={status} />
-        {manage && plan && enabled === true &&
-          <Action label={`${plan.secondary ? 'Перемкнути на' : plan.connect ? 'Підключити' : 'Від’єднати'}: ${label}`}
-            disabled={pending || !!modeIoBusy || !!snapshot.awaitingMode}
-            onPress={() => Alert.alert('Підтвердити зміну Multipoint?',
-              plan.secondary ? `Від’єднати ${plan.secondary.label ?? 'пристрій без назви'} і підключити ${label}?` : label, [
-              {text: 'Скасувати', style: 'cancel'},
-              {text: 'Підтвердити', onPress: async () => {
-                if (busy.current) return;
-                busy.current = true;
-                setPending(true);
-                try {
-                  const confirmed = await manage(ownerEpoch, generation, host.id, plan.connect, plan.secondary?.id ?? null);
-                  setResult(confirmed ? 'Зміну Multipoint підтверджено.' : 'Зміну Multipoint не підтверджено. Перевірте список.');
-                } catch {
-                  setResult('Зміну Multipoint не підтверджено. Перевірте список.');
-                } finally {
-                  busy.current = false;
-                  setPending(false);
+  return (
+    <>
+      <Reading
+        label="Multipoint"
+        value={
+          enabled === undefined ? unknown : enabled ? 'Увімкнено' : 'Вимкнено'
+        }
+      />
+      {!hosts.length && (
+        <Reading
+          label="Пристрої Multipoint"
+          value={snapshot.multipoint.hosts ? 'Немає' : unknown}
+        />
+      )}
+      {hosts.map((host) => {
+        const label = host.label ?? 'Пристрій без назви';
+        const status =
+          host.connected === undefined
+            ? unknown
+            : host.connected
+              ? 'підключено'
+              : 'не підключено';
+        const plan = planHostAction(hosts, host);
+        return (
+          <View key={host.id}>
+            <Reading
+              label={label + (host.thisPhone ? ' · Цей телефон' : '')}
+              value={status}
+            />
+            {manage && plan && enabled === true && (
+              <Action
+                label={`${plan.secondary ? 'Перемкнути на' : plan.connect ? 'Підключити' : 'Від’єднати'}: ${label}`}
+                disabled={pending || !!modeIoBusy || !!snapshot.awaitingMode}
+                onPress={() =>
+                  Alert.alert(
+                    'Підтвердити зміну Multipoint?',
+                    plan.secondary
+                      ? `Від’єднати ${plan.secondary.label ?? 'пристрій без назви'} і підключити ${label}?`
+                      : label,
+                    [
+                      {text: 'Скасувати', style: 'cancel'},
+                      {
+                        text: 'Підтвердити',
+                        onPress: async () => {
+                          if (busy.current) return;
+                          busy.current = true;
+                          setPending(true);
+                          try {
+                            const confirmed = await manage(
+                              ownerEpoch,
+                              generation,
+                              host.id,
+                              plan.connect,
+                              plan.secondary?.id ?? null,
+                            );
+                            setResult(
+                              confirmed
+                                ? 'Зміну Multipoint підтверджено.'
+                                : 'Зміну Multipoint не підтверджено. Перевірте список.',
+                            );
+                          } catch {
+                            setResult(
+                              'Зміну Multipoint не підтверджено. Перевірте список.',
+                            );
+                          } finally {
+                            busy.current = false;
+                            setPending(false);
+                          }
+                        },
+                      },
+                    ],
+                  )
                 }
-              }},
-            ])} />}
-      </View>;
-    })}
-    {mark && !hosts.some(host => host.thisPhone) && hosts.filter(host => host.connected).map(host => (
-      <Action key={`mark:${host.id}`} label={`Це мій телефон: ${host.label ?? 'Пристрій без назви'}`}
-        disabled={pending || !!modeIoBusy}
-        onPress={() => Alert.alert('Позначити як цей телефон?', 'Застосунок блокуватиме від’єднання цього пристрою.', [
-          { text: 'Скасувати', style: 'cancel' },
-          { text: 'Позначити', onPress: async () => {
-            if (busy.current) return;
-            busy.current = true;
-            setPending(true);
-            try {
-              const saved = await mark(ownerEpoch, generation, host.id);
-              setResult(saved ? 'Телефон позначено.' : 'Не вдалося позначити пристрій.');
-            } catch {
-              setResult('Не вдалося позначити пристрій.');
-            } finally {
-              busy.current = false;
-              setPending(false);
-            }
-          } },
-        ])} />
-    ))}
-    {!!result && <Text style={styles.text} accessibilityLiveRegion="polite">{result}</Text>}
-  </>;
+              />
+            )}
+          </View>
+        );
+      })}
+      {mark &&
+        !hosts.some((host) => host.thisPhone) &&
+        hosts
+          .filter((host) => host.connected)
+          .map((host) => (
+            <Action
+              key={`mark:${host.id}`}
+              label={`Це мій телефон: ${host.label ?? 'Пристрій без назви'}`}
+              disabled={pending || !!modeIoBusy}
+              onPress={() =>
+                Alert.alert(
+                  'Позначити як цей телефон?',
+                  'Застосунок блокуватиме від’єднання цього пристрою.',
+                  [
+                    {text: 'Скасувати', style: 'cancel'},
+                    {
+                      text: 'Позначити',
+                      onPress: async () => {
+                        if (busy.current) return;
+                        busy.current = true;
+                        setPending(true);
+                        try {
+                          const saved = await mark(
+                            ownerEpoch,
+                            generation,
+                            host.id,
+                          );
+                          setResult(
+                            saved
+                              ? 'Телефон позначено.'
+                              : 'Не вдалося позначити пристрій.',
+                          );
+                        } catch {
+                          setResult('Не вдалося позначити пристрій.');
+                        } finally {
+                          busy.current = false;
+                          setPending(false);
+                        }
+                      },
+                    },
+                  ],
+                )
+              }
+            />
+          ))}
+      {!!result && (
+        <Text style={styles.text} accessibilityLiveRegion="polite">
+          {result}
+        </Text>
+      )}
+    </>
+  );
 }
 
 function ModeComparison({
@@ -696,11 +947,15 @@ function ModeComparison({
     <>
       <Text style={styles.text}>Порівняння режимів · лише читання</Text>
       <Text style={styles.text}>
-        Збережіть стан у пам’яті, перемкніть режим на навушниках і порівняйте
-        з останнім спостереженням. Порівняння не змінює режим і не запитує стан.
+        Збережіть стан у пам’яті, перемкніть режим на навушниках і порівняйте з
+        останнім спостереженням. Порівняння не змінює режим і не запитує стан.
       </Text>
       <Action
-        label={diagnostic ? 'Зберегти новий початковий стан' : 'Зберегти початковий стан'}
+        label={
+          diagnostic
+            ? 'Зберегти новий початковий стан'
+            : 'Зберегти початковий стан'
+        }
         onPress={() => act('capture')}
         disabled={disabled || pending}
       />
@@ -719,22 +974,28 @@ function ModeComparison({
         </>
       )}
       <Text style={styles.text} accessibilityLiveRegion="polite">
-        {failed ? 'Дія недоступна для поточного спостереження.' :
-          diagnostic?.kind === 'baselineSaved' ? 'Початковий стан збережено в пам’яті.' :
-          diagnostic?.kind === 'noNewerFrame' ? 'Новішого кадру ще не спостерігали.' :
-          diagnostic?.kind === 'inconclusive' ?
-            diagnostic.reason === 'opaque_sensitivity_changed'
-              ? 'Порівняння непевне: відрізняється поле з невідомим значенням.'
-              : 'Порівняння непевне: непідтримуваний формат налаштувань.' :
-          diagnostic?.kind === 'compared' ?
-            `${modeNames[diagnostic.before]} → ${modeNames[diagnostic.after]}. ` +
-            (diagnostic.changedSettings.length
-              ? `Відмінності: ${diagnostic.changedSettings.map(setting => modeSettingNames[setting]).join(', ')}. `
-              : 'У перевірених налаштуваннях відмінностей не спостерігали. ') +
-            (diagnostic.windDetectionChanged ? 'Ознака вітру відрізняється.' : 'Ознака вітру збігається.')
-          : null}
+        {failed
+          ? 'Дія недоступна для поточного спостереження.'
+          : diagnostic?.kind === 'baselineSaved'
+            ? 'Початковий стан збережено в пам’яті.'
+            : diagnostic?.kind === 'noNewerFrame'
+              ? 'Новішого кадру ще не спостерігали.'
+              : diagnostic?.kind === 'inconclusive'
+                ? diagnostic.reason === 'opaque_sensitivity_changed'
+                  ? 'Порівняння непевне: відрізняється поле з невідомим значенням.'
+                  : 'Порівняння непевне: непідтримуваний формат налаштувань.'
+                : diagnostic?.kind === 'compared'
+                  ? `${modeNames[diagnostic.before]} → ${modeNames[diagnostic.after]}. ` +
+                    (diagnostic.changedSettings.length
+                      ? `Відмінності: ${diagnostic.changedSettings.map((setting) => modeSettingNames[setting]).join(', ')}. `
+                      : 'У перевірених налаштуваннях відмінностей не спостерігали. ') +
+                    (diagnostic.windDetectionChanged
+                      ? 'Ознака вітру відрізняється.'
+                      : 'Ознака вітру збігається.')
+                  : null}
       </Text>
-      {(diagnostic?.kind === 'compared' || diagnostic?.kind === 'inconclusive') && (
+      {(diagnostic?.kind === 'compared' ||
+        diagnostic?.kind === 'inconclusive') && (
         <Text style={styles.text}>
           Це лише два спостереження, не доказ причини чи збереження налаштувань.
           Останній кадр є початковим для наступного порівняння.
@@ -744,7 +1005,7 @@ function ModeComparison({
   );
 }
 
-function Screens({ port }: { port?: Liberty5UiPort }) {
+function Screens({port}: {port?: Liberty5UiPort}) {
   const [screen, setScreen] = useState<Screen>('home');
   const [selection, setSelection] = useState<{
     candidate: Candidate;
@@ -752,11 +1013,13 @@ function Screens({ port }: { port?: Liberty5UiPort }) {
     port: Liberty5UiPort;
   } | null>(null);
   const consumer = useLiberty5(port, true);
-  const { snapshot, commandError, pending, list, uiError } = consumer.state;
+  const {snapshot, commandError, pending, list, uiError} = consumer.state;
   const selected =
     selection?.port === port && selection?.epoch === snapshot?.ownerEpoch
-      ? selection?.candidate ?? null
-      : list.kind === 'loaded' ? list.preferred : null;
+      ? (selection?.candidate ?? null)
+      : list.kind === 'loaded'
+        ? list.preferred
+        : null;
 
   useEffect(() => {
     if (screen === 'home') {
@@ -772,49 +1035,71 @@ function Screens({ port }: { port?: Liberty5UiPort }) {
     return () => subscription.remove();
   }, [screen]);
 
-  const readOnly = snapshot?.channel.phase === 'readOnlyObserved' &&
-    snapshot.channel.candidateId !== null && snapshot.channel.error === null &&
-    snapshot.bluetooth.permission === 'granted' && snapshot.bluetooth.adapter === 'on';
+  const readOnly =
+    snapshot?.channel.phase === 'readOnlyObserved' &&
+    snapshot.channel.candidateId !== null &&
+    snapshot.channel.error === null &&
+    snapshot.bluetooth.permission === 'granted' &&
+    snapshot.bluetooth.adapter === 'on';
   useEffect(() => {
-    if (readOnly) setScreen(previous => previous === 'picker' ? 'home' : previous);
-    else setScreen(previous => previous === 'multipoint' ? 'home' : previous);
+    if (readOnly)
+      setScreen((previous) => (previous === 'picker' ? 'home' : previous));
+    else
+      setScreen((previous) => (previous === 'multipoint' ? 'home' : previous));
   }, [readOnly]);
   const ready = snapshot !== null && isReady(snapshot);
   const activeId = snapshot?.channel.candidateId;
   const listedDevice =
     list.kind === 'loaded'
-      ? list.candidates.find(item => item.id === activeId)
+      ? list.candidates.find((item) => item.id === activeId)
       : undefined;
   const activeLabel =
-    listedDevice?.label ?? (selected?.id === activeId ? selected?.label : undefined);
+    listedDevice?.label ??
+    (selected?.id === activeId ? selected?.label : undefined);
   const phase = snapshot?.channel.phase;
   const progressLabels = {
     connecting: 'Підключення…',
-    validating: pending === 'connectReadOnly'
-      ? 'Очікуємо першого спостереження стану…' : 'Перевірка профілю…',
+    validating:
+      pending === 'connectReadOnly'
+        ? 'Очікуємо першого спостереження стану…'
+        : 'Перевірка профілю…',
     disconnecting: 'Відключення…',
     ready: null,
     readOnlyObserved: null,
-    idle: pending === 'connect' || pending === 'connectReadOnly' ? 'Очікуємо початку підключення…' : null,
+    idle:
+      pending === 'connect' || pending === 'connectReadOnly'
+        ? 'Очікуємо початку підключення…'
+        : null,
   };
   const progress = phase ? progressLabels[phase] : null;
   const error = commandError ?? snapshot?.channel.error;
   const canDisconnect =
     snapshot?.bluetooth.permission === 'granted' &&
     snapshot.bluetooth.adapter === 'on' &&
-    (ready || readOnly ||
+    (ready ||
+      readOnly ||
       phase === 'connecting' ||
       phase === 'validating' ||
-      pending === 'connect' || pending === 'connectReadOnly');
-  const homeTitle = readOnly || ready ? activeLabel ?? 'Liberty 5' : 'Навушники не підключено';
+      pending === 'connect' ||
+      pending === 'connectReadOnly');
+  const homeTitle =
+    readOnly || ready
+      ? (activeLabel ?? 'Liberty 5')
+      : 'Навушники не підключено';
 
   return (
     <SafeAreaView style={styles.safeArea}>
       <ScrollView contentContainerStyle={styles.content}>
         <Text accessibilityRole="header" style={styles.title}>
-          {screen === 'multipoint' ? 'Multipoint' : screen === 'picker' ? 'Вибір навушників' : homeTitle}
+          {screen === 'multipoint'
+            ? 'Multipoint'
+            : screen === 'picker'
+              ? 'Вибір навушників'
+              : homeTitle}
         </Text>
-        {screen === 'picker' && activeLabel !== undefined && <Text style={styles.text}>{activeLabel}</Text>}
+        {screen === 'picker' && activeLabel !== undefined && (
+          <Text style={styles.text}>{activeLabel}</Text>
+        )}
         {progress && (
           <Text style={styles.text} accessibilityLiveRegion="polite">
             {progress}
@@ -829,7 +1114,12 @@ function Screens({ port }: { port?: Liberty5UiPort }) {
           <>
             <Text style={styles.text}>Підключено (експериментально)</Text>
             <Observations snapshot={snapshot} />
-            {port?.bridge.refreshHosts && <Action label="Multipoint" onPress={() => setScreen('multipoint')} />}
+            {port?.bridge.refreshHosts && (
+              <Action
+                label="Multipoint"
+                onPress={() => setScreen('multipoint')}
+              />
+            )}
             {port?.bridge.tryAmbient && (
               <ExperimentalAmbient
                 key={`trial:${snapshot.ownerEpoch}:${snapshot.generation}`}
@@ -862,44 +1152,78 @@ function Screens({ port }: { port?: Liberty5UiPort }) {
         )}
         {canDisconnect && screen !== 'multipoint' && (
           <Action
-            label={readOnly || pending === 'connectReadOnly' ? 'Відключити' : 'Відключити керування'}
+            label={
+              readOnly || pending === 'connectReadOnly'
+                ? 'Відключити'
+                : 'Відключити керування'
+            }
             onPress={consumer.disconnect}
             disabled={pending === 'disconnect'}
           />
         )}
-        {screen === 'multipoint' && readOnly && snapshot && port?.bridge.refreshHosts && <>
-          <Action label="Назад" onPress={() => setScreen('home')} />
-          <MultipointHostsRequest
-            key={`hosts:${snapshot.ownerEpoch}:${snapshot.generation}`}
-            snapshot={snapshot}
-            request={port.bridge.refreshHosts}
-            manage={port.bridge.setHostConnection}
-            mark={port.bridge.markThisPhone}
-          />
-        </>}
-        {screen === 'home' && !readOnly && <>
-          {!ready && <>
-            <Action label="Сполучити в налаштуваннях Bluetooth" onPress={() => consumer.access('bluetooth')}
-              disabled={!port || consumer.state.accessBusy} />
-            {list.kind === 'loaded' && list.history.length > 0 && <>
-              <Text style={styles.text}>Попередні підключення</Text>
-              {list.history.map(item => <Action key={item.id} label={item.label}
-                onPress={() => port?.bridge.connectReadOnly ? consumer.connectReadOnly(item.id) : consumer.connect(item.id)}
-                disabled={phase !== 'idle' || pending !== null} />)}
-            </>}
-            {uiError === 'settings' && <Text style={styles.text}>Не вдалося відкрити налаштування.</Text>}
-          </>}
-          <Action label="Вибрати навушники" onPress={() => setScreen('picker')} />
-        </>}
+        {screen === 'multipoint' &&
+          readOnly &&
+          snapshot &&
+          port?.bridge.refreshHosts && (
+            <>
+              <Action label="Назад" onPress={() => setScreen('home')} />
+              <MultipointHostsRequest
+                key={`hosts:${snapshot.ownerEpoch}:${snapshot.generation}`}
+                snapshot={snapshot}
+                request={port.bridge.refreshHosts}
+                manage={port.bridge.setHostConnection}
+                mark={port.bridge.markThisPhone}
+              />
+            </>
+          )}
+        {screen === 'home' && !readOnly && (
+          <>
+            {!ready && (
+              <>
+                <Action
+                  label="Сполучити в налаштуваннях Bluetooth"
+                  onPress={() => consumer.access('bluetooth')}
+                  disabled={!port || consumer.state.accessBusy}
+                />
+                {list.kind === 'loaded' && list.history.length > 0 && (
+                  <>
+                    <Text style={styles.text}>Попередні підключення</Text>
+                    {list.history.map((item) => (
+                      <Action
+                        key={item.id}
+                        label={item.label}
+                        onPress={() =>
+                          port?.bridge.connectReadOnly
+                            ? consumer.connectReadOnly(item.id)
+                            : consumer.connect(item.id)
+                        }
+                        disabled={phase !== 'idle' || pending !== null}
+                      />
+                    ))}
+                  </>
+                )}
+                {uiError === 'settings' && (
+                  <Text style={styles.text}>
+                    Не вдалося відкрити налаштування.
+                  </Text>
+                )}
+              </>
+            )}
+            <Action
+              label="Вибрати навушники"
+              onPress={() => setScreen('picker')}
+            />
+          </>
+        )}
         {screen === 'picker' && (
           <>
             <Picker
               consumer={consumer}
               port={port}
               selected={selected}
-              onSelect={candidate => {
+              onSelect={(candidate) => {
                 if (port && snapshot) {
-                  setSelection({ port, epoch: snapshot.ownerEpoch, candidate });
+                  setSelection({port, epoch: snapshot.ownerEpoch, candidate});
                 }
               }}
             />
@@ -907,7 +1231,9 @@ function Screens({ port }: { port?: Liberty5UiPort }) {
               <Text style={styles.text}>Не вдалося відкрити налаштування.</Text>
             )}
             {uiError === 'permission' && (
-              <Text style={styles.text}>Не вдалося запитати дозвіл Bluetooth.</Text>
+              <Text style={styles.text}>
+                Не вдалося запитати дозвіл Bluetooth.
+              </Text>
             )}
             <Action label="Назад" onPress={() => setScreen('home')} />
           </>
@@ -917,7 +1243,11 @@ function Screens({ port }: { port?: Liberty5UiPort }) {
   );
 }
 
-export default function App({ port = nativeLiberty5Port }: { port?: Liberty5UiPort }) {
+export default function App({
+  port = nativeLiberty5Port,
+}: {
+  port?: Liberty5UiPort;
+}) {
   return (
     <SafeAreaProvider>
       <StatusBar barStyle="dark-content" />
