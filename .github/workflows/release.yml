@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - refactor/release-workflow
   # release:
   #   types:
   #     - published
