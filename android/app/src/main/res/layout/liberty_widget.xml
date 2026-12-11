@@ -25,8 +25,9 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:ellipsize="end"
-        android:maxLines="2"
+        android:id="@+id/liberty_widget_status"
+        android:maxLines="4"
         android:text="@string/widget_disconnected"
         android:textColor="#E0E7FF"
-        android:textSize="14sp" />
+        android:textSize="12sp" />
 </LinearLayout>

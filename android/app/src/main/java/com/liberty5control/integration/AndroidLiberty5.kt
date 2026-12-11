@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
+import com.liberty5control.LibertyWidgetProvider
 import com.liberty5control.bluetooth.AndroidClassicBluetooth
 import com.liberty5control.bluetooth.BondedDevices
 
@@ -54,6 +55,7 @@ internal class AndroidLiberty5(context: Context) {
     }
 
     init {
+        owner.observe { LibertyWidgetProvider.publish(app, it) }
         val filter = IntentFilter().apply {
             addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
             addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
