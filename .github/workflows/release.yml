@@ -85,6 +85,7 @@ jobs:
           TAG: ${{ needs.version.outputs.tag }}
         run: |
           gh release create "$TAG" dist/app-release.apk \
+            --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --generate-notes \
             --prerelease
