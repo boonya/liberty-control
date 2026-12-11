@@ -6,6 +6,7 @@ on:
     inputs:
       ref:
         type: string
+        required: true
         description: "Commit to build"
 
 permissions:
