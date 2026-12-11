@@ -1,9 +1,12 @@
 name: Build 📦
 
 on:
-  push:
-    branches:
-      - main
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        description: "Commit to build"
 
 permissions:
   contents: read
