@@ -11,16 +11,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check-version:
+  version:
     name: Check package version release
     runs-on: ubuntu-latest
     permissions:
       contents: read
     outputs:
       release_exists: ${{ steps.check.outputs.release_exists }}
+      tag: ${{ steps.check.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
-
       - name: Check whether release exists
         id: check
         shell: bash
@@ -34,76 +34,53 @@ jobs:
           if response=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag}" 2>&1); then
             echo "Release ${tag} already exists."
             echo "release_exists=true" >> "$GITHUB_OUTPUT"
+            echo "tag=${tag}" >> "$GITHUB_OUTPUT"
           elif [[ "$response" == *"HTTP 404"* ]]; then
             echo "Release ${tag} does not exist."
             echo "release_exists=false" >> "$GITHUB_OUTPUT"
+            echo "tag=${tag}" >> "$GITHUB_OUTPUT"
           else
             echo "$response" >&2
             exit 1
           fi
 
-  release:
-    name: Create release
-    needs: check-version
-    if: needs.check-version.outputs.release_exists == 'false'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    outputs:
-      created: ${{ steps.release.outputs.created }}
-      ref: ${{ steps.release.outputs.ref }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Create release for package version
-        id: release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version=$(jq -er '.version | select(type == "string" and length > 0)' package.json)
-          tag="v${version}"
-          git check-ref-format "refs/tags/${tag}"
-
-          if git rev-parse --verify --quiet "refs/tags/${tag}^{commit}" >/dev/null; then
-            ref=$(git rev-parse "refs/tags/${tag}^{commit}")
-            gh release create "$tag" --verify-tag --generate-notes
-          else
-            ref="$GITHUB_SHA"
-            gh release create "$tag" --target "$ref" --generate-notes
-          fi
-
-          echo "created=true" >> "$GITHUB_OUTPUT"
-          echo "ref=${ref}" >> "$GITHUB_OUTPUT"
-          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
-
-  publish:
-    needs: release
-    if: needs.release.outputs.created == 'true'
+  build:
+    needs: version
+    if: needs.version.outputs.release_exists == 'false'
     permissions:
       contents: read
       pages: write
       id-token: write
     uses: ./.github/workflows/publish.yml
     with:
-      ref: ${{ needs.release.outputs.ref }}
+      ref: ${{ github.sha }}
     secrets: inherit
 
-  artifacts:
+  release:
+    name: Create release
     needs:
-      - release
-      - publish
+      - version
+      - build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      created: ${{ steps.release.outputs.created }}
+      ref: ${{ steps.release.outputs.ref }}
+      tag: ${{ steps.release.outputs.tag }}
     steps:
       - uses: actions/download-artifact@v7
         with:
           name: liberty-control
           path: .
-      - name: Upload release asset
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Create release for package version
+        id: release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.release.outputs.tag }}
-        run: gh release upload "$TAG" app-release.apk --clobber
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          gh release create "$TAG" 'app-release.apk#Liberty Control APK' --verify-tag --generate-notes --prerelease
