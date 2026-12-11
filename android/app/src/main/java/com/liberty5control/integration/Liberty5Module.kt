@@ -128,6 +128,9 @@ internal class Liberty5Module(
     @ReactMethod fun setHostConnection(epoch: String, generation: Double, id: String, connect: Boolean, promise: Promise) =
         owner.setHostConnection(epoch, generation, HostId(id), connect) { promise.resolve(it) }
 
+    @ReactMethod fun widgetSetHostConnection(epoch: String, generation: Double, id: String, connect: Boolean, promise: Promise) =
+        owner.widgetSetHostConnection(epoch, generation, HostId(id), connect) { promise.resolve(it) }
+
     @ReactMethod fun refreshHosts(epoch: String, generation: Double, promise: Promise) =
         owner.refreshHosts(epoch, generation) { promise.resolve(it) }
 

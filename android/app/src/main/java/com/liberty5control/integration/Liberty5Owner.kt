@@ -531,9 +531,12 @@ internal class Liberty5Owner(
     fun setHostConnection(epoch: String, generation: Double, id: HostId, connect: Boolean, reply: (Boolean) -> Unit) =
         requestLiveObservation(epoch, generation, true, reply, id, connect)
 
+    fun widgetSetHostConnection(epoch: String, generation: Double, id: HostId, connect: Boolean, reply: (Boolean) -> Unit) =
+        requestLiveObservation(epoch, generation, true, reply, id, connect, protectPhone = true)
+
     private fun requestLiveObservation(
         epoch: String, generation: Double, hosts: Boolean, reply: (Boolean) -> Unit,
-        hostId: HostId? = null, connect: Boolean = false,
+        hostId: HostId? = null, connect: Boolean = false, protectPhone: Boolean = false,
     ) =
         reducer.execute {
             val active = session
@@ -541,6 +544,10 @@ internal class Liberty5Owner(
                 epoch != state.ownerEpoch || generation != active.generation.toDouble() ||
                 pending != null || state.channel.phase != Phase.READ_ONLY_OBSERVED || accessError() != null
             ) { reply(false); return@execute }
+            fun phoneActive() = active.listedHosts.values.any { it.connected && isThisPhone(active, it) }
+            fun widgetHostAllowed() = phoneActive() &&
+                (!connect || active.listedHosts.values.count { it.connected } < 2)
+            if (protectPhone && !widgetHostAllowed()) { reply(false); return@execute }
             val peer = hostId?.let { active.listedHosts[it] }
             if (hostId != null && (peer == null || peer.connected == connect || (!connect && isThisPhone(active, peer)) ||
                 state.multipoint.enabled?.value != true || peer.address.size != 6 ||
@@ -561,6 +568,7 @@ internal class Liberty5Owner(
                 val permitted = reducer.submit<Boolean> {
                     !finished && session === active && pending == null && accessError() == null &&
                         (hostId == null || (active.listedHosts[hostId] == peer && peer != null &&
+                            (!protectPhone || (widgetHostAllowed() && !isThisPhone(active, peer))) &&
                             (connect || !isThisPhone(active, peer)) && state.multipoint.enabled?.value == true))
                 }.get()
                 if (permitted) {
