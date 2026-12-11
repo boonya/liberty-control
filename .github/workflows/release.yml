@@ -4,18 +4,87 @@ on:
   push:
     branches:
       - main
+  # release:
+  #   types:
+  #     - published
 
 concurrency:
   group: release-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
-  publish:
+  version:
+    name: Check package version release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      release_exists: ${{ steps.check.outputs.release_exists }}
+      tag: ${{ steps.check.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check whether release exists
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -er '.version | select(type == "string" and length > 0)' package.json)
+          tag="v${version}"
+          git check-ref-format "refs/tags/${tag}"
+
+          if response=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag}" 2>&1); then
+            echo "Release ${tag} already exists."
+            echo "release_exists=true" >> "$GITHUB_OUTPUT"
+            echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          elif [[ "$response" == *"HTTP 404"* ]]; then
+            echo "Release ${tag} does not exist."
+            echo "release_exists=false" >> "$GITHUB_OUTPUT"
+            echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          else
+            echo "$response" >&2
+            exit 1
+          fi
+
+  build:
+    needs: version
+    if: needs.version.outputs.release_exists == 'false'
     permissions:
       contents: read
       pages: write
       id-token: write
     uses: ./.github/workflows/publish.yml
-    secrets: inherit
     with:
       ref: ${{ github.sha }}
+    secrets: inherit
+
+  release:
+    name: Create release
+    needs:
+      - version
+      - build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      created: ${{ steps.release.outputs.created }}
+      ref: ${{ steps.release.outputs.ref }}
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v7
+        id: artifact
+        with:
+          name: liberty-control
+          path: dist
+      - name: Create release
+        id: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          gh release create "$TAG" dist/app-release.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --generate-notes \
+            --prerelease
