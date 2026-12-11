@@ -2,9 +2,9 @@
 
 Liberty Control is a React Native Android app for controlling and viewing status from Liberty 5 Bluetooth earbuds, including multipoint features and a home-screen widget.
 
-- **App/UI:** `src/App.tsx`, `src/LibertyWidget.tsx`, and `src/useLiberty5.ts` implement the React Native app, widget UI, and state hook. Supporting bridge and protocol logic lives in `src/liberty5Bridge.ts`, `src/nativeLiberty5.ts`, and `src/multipointHosts.ts`.
-- **Native integration:** `android/app/src/main/java/com/liberty5control/` contains the Android Bluetooth bridge, transport, protocol, and widget provider.
-- **Tests and docs:** Unit/component tests are colocated next to their source files under `src/` (`*.test.tsx`); Android JVM tests also cover behavior. `docs/` contains integration and protocol notes. GitHub Actions workflows live in `.github/workflows/`.
+- **React Native source:** `src/` contains the TypeScript app code (UI, widget, hooks, and TS-side bridge/protocol helpers). The app entry point is the root-level `index.js`.
+- **Android native:** `android/` contains the native Android code (Bluetooth bridge, transport, protocol, and widget provider) under `android/app/src/main/java/com/liberty5control/`.
+- **Tests:** JS/TS tests live next to the file they cover, with the same base name: `<Name>.test.tsx` (`.test.ts` for `.ts` subjects) for unit/component tests, and `<Name>.spec.tsx` for integration tests that exercise several modules together. Android JVM tests stay in the Android test source sets. `docs/` contains integration and protocol notes; GitHub Actions workflows live in `.github/workflows/`.
 
 ## Agent contribution rules
 
