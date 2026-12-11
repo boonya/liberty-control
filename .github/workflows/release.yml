@@ -4,9 +4,10 @@ on:
   push:
     branches:
       - main
+      - refactor/github-actions-workflow
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: release-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

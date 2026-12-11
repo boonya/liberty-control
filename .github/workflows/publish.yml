@@ -10,7 +10,7 @@ on:
         description: "Commit to deploy"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: publish-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
