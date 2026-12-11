@@ -4,7 +4,9 @@ Liberty Control is a React Native Android app for controlling and viewing status
 
 - **React Native source:** `src/` contains the TypeScript app code (UI, widget, hooks, and TS-side bridge/protocol helpers). The app entry point is the root-level `index.js`.
 - **Android native:** `android/` contains the native Android code (Bluetooth bridge, transport, protocol, and widget provider) under `android/app/src/main/java/com/liberty5control/`.
-- **Tests:** JS/TS tests live next to the file they cover, with the same base name: `<Name>.test.tsx` (`.test.ts` for `.ts` subjects) for unit/component tests, and `<Name>.spec.tsx` for integration tests that exercise several modules together. Android JVM tests stay in the Android test source sets. `docs/` contains integration and protocol notes; GitHub Actions workflows live in `.github/workflows/`.
+- **Tests:** JS/TS tests live next to the file they cover, with the same base name: `<Name>.test.tsx` (`.test.ts` for `.ts` subjects) for unit/component tests, and `<Name>.spec.tsx` for integration tests that exercise several modules together. Android JVM tests stay in the Android test source sets.
+- `docs/` contains integration and protocol notes
+- GitHub Actions workflows live in `.github/workflows/`
 
 ## Agent contribution rules
 
