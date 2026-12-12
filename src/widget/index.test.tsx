@@ -9,6 +9,7 @@ import type {
 
 jest.mock('react-native-android-widget', () => ({
   FlexWidget: 'FlexWidget',
+  ImageWidget: 'ImageWidget',
   TextWidget: 'TextWidget',
 }));
 
@@ -148,17 +149,24 @@ test('offline widget explicitly connects only to its currently remembered bonded
   expect(latest().remembered).toBeUndefined();
 });
 
-function widgetTexts(tree: unknown): Record<string, unknown>[] {
-  if (Array.isArray(tree)) return tree.flatMap(widgetTexts);
+function widgetElements(
+  tree: unknown,
+  type: string,
+): Record<string, unknown>[] {
+  if (Array.isArray(tree))
+    return tree.flatMap((node) => widgetElements(node, type));
   if (!tree || typeof tree !== 'object' || !('props' in tree)) return [];
   const element = tree as {
     type: unknown;
     props: {children?: unknown} & Record<string, unknown>;
   };
   return [
-    ...(element.type === 'TextWidget' ? [element.props] : []),
-    ...widgetTexts(element.props.children),
+    ...(element.type === type ? [element.props] : []),
+    ...widgetElements(element.props.children, type),
   ];
+}
+function widgetTexts(tree: unknown): Record<string, unknown>[] {
+  return widgetElements(tree, 'TextWidget');
 }
 
 test('disconnected widget shows only a centered Connect button', () => {
@@ -176,9 +184,17 @@ test('disconnected widget shows only a centered Connect button', () => {
     generation: idle.generation,
     id,
   });
-  expect(
-    (withRemembered as {props: {style: unknown}}).props.style,
-  ).toMatchObject({justifyContent: 'center', alignItems: 'center'});
+  const inner = widgetElements(withRemembered, 'FlexWidget').find(
+    (node) =>
+      (node.style as {justifyContent?: string})?.justifyContent === 'center',
+  );
+  expect(inner?.style).toMatchObject({
+    justifyContent: 'center',
+    alignItems: 'center',
+  });
+  const settings = widgetElements(withRemembered, 'ImageWidget');
+  expect(settings).toHaveLength(1);
+  expect(settings[0].clickAction).toBe('OPEN_APP');
 
   const withoutRemembered = LibertyWidget({snapshot: idle, height: 245});
   const openTexts = widgetTexts(withoutRemembered);
@@ -199,4 +215,10 @@ test('connecting widget keeps the status text and hides the Connect button', () 
     expect.stringMatching(/Підключення…|Connecting…/),
   );
   expect(texts.some((node) => node.clickAction === 'CONNECT_LAST')).toBe(false);
+  const settings = widgetElements(
+    LibertyWidget({snapshot: connecting, height: 245, remembered: id}),
+    'ImageWidget',
+  );
+  expect(settings).toHaveLength(1);
+  expect(settings[0].clickAction).toBe('OPEN_APP');
 });

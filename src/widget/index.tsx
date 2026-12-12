@@ -4,6 +4,7 @@ import React from 'react';
 import {NativeModules} from 'react-native';
 import {
   FlexWidget,
+  ImageWidget,
   TextWidget,
   type WidgetTaskHandler,
 } from 'react-native-android-widget';
@@ -99,6 +100,16 @@ export function LibertyWidget({
       };
     });
   const detail = {fontSize: 12, color: '#dcfce7'} as const;
+  const settingsButton = (
+    <ImageWidget
+      image={require('./settings.png')}
+      imageWidth={24}
+      imageHeight={24}
+      resizeMode="contain"
+      clickAction="OPEN_APP"
+      accessibilityLabel={text('Налаштування', 'Settings')}
+    />
+  );
 
   if (!connected && !connecting) {
     return (
@@ -107,29 +118,46 @@ export function LibertyWidget({
           width: 'match_parent',
           height: 'match_parent',
           flexDirection: 'column',
-          justifyContent: 'center',
-          alignItems: 'center',
           padding: 8,
           backgroundColor: '#052e16',
           borderRadius: 16,
         }}
       >
-        <TextWidget
-          text={text('Підключити', 'Connect')}
-          clickAction={remembered ? 'CONNECT_LAST' : 'OPEN_APP'}
-          clickActionData={
-            remembered ? {...context, id: remembered} : undefined
-          }
+        <FlexWidget
           style={{
-            fontSize: 16,
-            fontWeight: 'bold',
-            color: '#ffffff',
-            backgroundColor: '#16a34a',
-            paddingHorizontal: 24,
-            paddingVertical: 12,
-            borderRadius: 24,
+            flexDirection: 'row',
+            justifyContent: 'flex-end',
+            width: 'match_parent',
           }}
-        />
+        >
+          {settingsButton}
+        </FlexWidget>
+        <FlexWidget
+          style={{
+            flex: 1,
+            flexDirection: 'column',
+            justifyContent: 'center',
+            alignItems: 'center',
+            width: 'match_parent',
+          }}
+        >
+          <TextWidget
+            text={text('Підключити', 'Connect')}
+            clickAction={remembered ? 'CONNECT_LAST' : 'OPEN_APP'}
+            clickActionData={
+              remembered ? {...context, id: remembered} : undefined
+            }
+            style={{
+              fontSize: 16,
+              fontWeight: 'bold',
+              color: '#ffffff',
+              backgroundColor: '#16a34a',
+              paddingHorizontal: 24,
+              paddingVertical: 12,
+              borderRadius: 24,
+            }}
+          />
+        </FlexWidget>
       </FlexWidget>
     );
   }
@@ -145,17 +173,27 @@ export function LibertyWidget({
         borderRadius: 16,
       }}
     >
-      <TextWidget
-        text={
-          connected
-            ? text('Підключено', 'Connected')
-            : connecting
-              ? text('Підключення…', 'Connecting…')
-              : text('Не підключено', 'Not connected')
-        }
-        clickAction={connected ? undefined : 'OPEN_APP'}
-        style={detail}
-      />
+      <FlexWidget
+        style={{
+          flexDirection: 'row',
+          justifyContent: 'space-between',
+          alignItems: 'flex-start',
+          width: 'match_parent',
+        }}
+      >
+        <TextWidget
+          text={
+            connected
+              ? text('Підключено', 'Connected')
+              : connecting
+                ? text('Підключення…', 'Connecting…')
+                : text('Не підключено', 'Not connected')
+          }
+          clickAction={connected ? undefined : 'OPEN_APP'}
+          style={detail}
+        />
+        {settingsButton}
+      </FlexWidget>
       {!connected && notice && <TextWidget text={notice} style={detail} />}
       {connected && confirmation ? (
         <FlexWidget style={{flexDirection: 'column'}}>
