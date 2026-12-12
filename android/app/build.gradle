@@ -1,3 +1,5 @@
+import groovy.json.JsonSlurper
+
 apply plugin: "com.android.application"
 apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "com.facebook.react"
@@ -72,23 +74,51 @@ def enableProguardInReleaseBuilds = false
  */
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
+/**
+ * package.json is the single source of truth for the app version.
+ * versionName is taken from it verbatim; versionCode is derived as
+ * major * 10000 + minor * 100 + patch (e.g. 0.0.1 -> 1).
+ * Minor and patch must stay below 100 so the derivation stays monotonic
+ * (without that cap, 0.0.10 and 0.1.0 would collide).
+ */
+def packageJsonFile = file("../../package.json")
+if (!packageJsonFile.isFile()) {
+    throw new GradleException("package.json not found at ${packageJsonFile}; cannot determine app version.")
+}
+def appVersion = new JsonSlurper().parse(packageJsonFile).version
+if (!(appVersion instanceof String) || !(appVersion ==~ /\d+\.\d+\.\d+/)) {
+    throw new GradleException(
+        "package.json 'version' must be a plain X.Y.Z string (got: ${appVersion}); " +
+        "pre-release suffixes are not allowed for release versions.")
+}
+def (appMajor, appMinor, appPatch) = appVersion.split('\\.').collect { it.toInteger() }
+if (appMinor >= 100 || appPatch >= 100) {
+    throw new GradleException(
+        "Cannot derive versionCode from version ${appVersion}: minor and patch must be below 100.")
+}
+def appVersionCodeLong = (long) appMajor * 10000L + (long) appMinor * 100L + (long) appPatch
+if (appVersionCodeLong > Integer.MAX_VALUE) {
+    throw new GradleException("Derived versionCode for ${appVersion} exceeds the Android maximum.")
+}
+def appVersionCode = (int) appVersionCodeLong
+
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
-    namespace "com.liberty5control"
+    namespace "dev.boonya.libertycontrol"
     defaultConfig {
-        applicationId "com.liberty5control"
+        applicationId "dev.boonya.libertycontrol"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 3
-        versionName "1.2"
+        versionCode appVersionCode
+        versionName appVersion
     }
     signingConfigs {
         // Test signing only; CI restores this key from a repository secret.
         localTest {
-            storeFile rootProject.file("../.tooling/signing/liberty5-test.keystore")
+            storeFile rootProject.file("../.tooling/signing/liberty-control-test.keystore")
             storePassword 'android'
             keyAlias 'androiddebugkey'
             keyPassword 'android'
