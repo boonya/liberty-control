@@ -1,5 +1,11 @@
 import React from 'react';
-import {Alert, AppState, type AppStateStatus} from 'react-native';
+import {
+  Alert,
+  AppState,
+  BackHandler,
+  Linking,
+  type AppStateStatus,
+} from 'react-native';
 import {act, fireEvent, render, screen} from '@testing-library/react-native';
 import App from '@/app';
 import type {
@@ -822,4 +828,78 @@ test('app Multipoint lists the marked phone first and confirms the specific seco
   );
   press('Назад');
   expect(screen.queryByText('Apple laptop: не підключено')).toBeNull();
+});
+
+test('cold widget link opens Multipoint and the screen recovers with a fresh session', async () => {
+  jest
+    .spyOn(Linking, 'getInitialURL')
+    .mockResolvedValue('libertycontrol://multipoint');
+  const fake = fakePort();
+  const refreshHosts = jest.fn(async () => true);
+  const setHostConnection = jest.fn(async () => true);
+  render(
+    <App
+      port={{
+        ...fake.port,
+        bridge: {...fake.port.bridge, refreshHosts, setHostConnection},
+      }}
+    />,
+  );
+  expect(await screen.findByRole('header', {name: 'Multipoint'})).toBeTruthy();
+  expect(screen.getByText(/Керування Multipoint недоступне/)).toBeTruthy();
+  expect(refreshHosts).not.toHaveBeenCalled();
+  const connected: Snapshot = {
+    ...initial,
+    generation: 1,
+    revision: 1,
+    channel: {
+      phase: 'readOnlyObserved',
+      candidateId: candidate.id,
+      error: null,
+    },
+    multipoint: {
+      ...initial.multipoint,
+      hosts: {
+        observedAtMs: 1,
+        value: [{id: 'pc' as HostId, label: 'PC', connected: true}],
+      },
+    },
+  };
+  await act(async () => fake.emit(connected));
+  expect(screen.getByText('PC: підключено')).toBeTruthy();
+  expect(refreshHosts).toHaveBeenCalledWith(initial.ownerEpoch, 1);
+  expect(setHostConnection).not.toHaveBeenCalled();
+  await act(async () => fake.emit({...initial, revision: 2, generation: 2}));
+  expect(screen.getByRole('header', {name: 'Multipoint'})).toBeTruthy();
+  expect(screen.queryByText('PC: підключено')).toBeNull();
+  expect(screen.getByText(/Керування Multipoint недоступне/)).toBeTruthy();
+});
+
+test('warm widget link handles only the exact destination and supports Android Back', async () => {
+  const initialUrl = deferred<string | null>();
+  jest.spyOn(Linking, 'getInitialURL').mockReturnValue(initialUrl.promise);
+  const subscribe = jest.spyOn(Linking, 'addEventListener');
+  let back: () => boolean | null | undefined = () => false;
+  jest
+    .spyOn(BackHandler, 'addEventListener')
+    .mockImplementation((_event, handler) => {
+      back = () => handler({type: 'hardwareBackPress', timeStamp: 1});
+      return {remove: jest.fn()};
+    });
+  const {unmount} = render(<App port={fakePort().port} />);
+  const notify = subscribe.mock.lastCall![1];
+  const remove = jest.spyOn(subscribe.mock.results.at(-1)?.value, 'remove');
+  await act(async () => notify({url: 'libertycontrol://multipoint?device=pc'}));
+  expect(screen.queryByRole('header', {name: 'Multipoint'})).toBeNull();
+  await act(async () => notify({url: 'libertycontrol://multipoint'}));
+  expect(screen.getByRole('header', {name: 'Multipoint'})).toBeTruthy();
+  await act(async () => {
+    expect(back()).toBe(true);
+  });
+  await act(async () => initialUrl.resolve('libertycontrol://multipoint'));
+  expect(
+    screen.getByRole('header', {name: 'Навушники не підключено'}),
+  ).toBeTruthy();
+  unmount();
+  expect(remove).toHaveBeenCalledTimes(1);
 });

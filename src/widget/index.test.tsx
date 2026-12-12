@@ -11,6 +11,7 @@ jest.mock('react-native-android-widget', () => ({
   FlexWidget: 'FlexWidget',
   ImageWidget: 'ImageWidget',
   TextWidget: 'TextWidget',
+  SvgWidget: 'SvgWidget',
 }));
 
 const id = 'headphones' as CandidateId;
@@ -63,6 +64,9 @@ function fixture(snapshot: Snapshot) {
     connectReadOnly: jest.fn(async () => ({ok: true, value: live})),
     openControlApp: jest.fn(async () => {}),
     setHostConnection: jest.fn(async () => true),
+    refreshHosts: jest.fn(async () => {}),
+    refreshAmbient: jest.fn(async () => {}),
+    tryAmbient: jest.fn(async () => 'sent'),
   };
   NativeModules.LibertyControl = native;
   const renderWidget = jest.fn();
@@ -101,31 +105,43 @@ afterEach(() => {
   delete NativeModules.LibertyControl;
 });
 
-test('widget confirms a specific swap and cannot replay a consumed confirmation', async () => {
-  const {native, click, latest} = fixture(live);
-  await click('HOST', {
+test('old widget host actions do not initiate Bluetooth commands', async () => {
+  const {native, click} = fixture({
+    ...live,
+    multipoint: {...live.multipoint, hosts: null},
+  });
+  const data = {
     epoch: live.ownerEpoch,
     generation: live.generation,
     id: target.id,
-    connect: true,
-    secondary: secondary.id,
-  });
+    token: 1,
+  };
+  for (const action of ['HOST', 'HOST_CONFIRM', 'HOST_CANCEL'])
+    await click(action, data);
   expect(native.setHostConnection).not.toHaveBeenCalled();
-  expect(latest().confirmation).toMatchObject({
-    id: target.id,
-    secondary: secondary.id,
-    secondaryLabel: secondary.label,
-  });
-  const token = latest().confirmation.token;
-  await click('HOST_CONFIRM', {token});
-  await click('HOST_CONFIRM', {token});
-  expect(native.setHostConnection).toHaveBeenCalledTimes(1);
-  expect(native.setHostConnection).toHaveBeenCalledWith(
-    live.ownerEpoch,
-    live.generation,
-    target.id,
-    true,
-    secondary.id,
+  expect(native.refreshHosts).not.toHaveBeenCalled();
+  expect(native.tryAmbient).not.toHaveBeenCalled();
+});
+
+test('mode and refresh clicks are scoped to the current session', async () => {
+  const {native, click} = fixture(live);
+  const context = {epoch: live.ownerEpoch, generation: live.generation};
+  await click('MODE', {...context, target: 'normal'});
+  await click('MODE', {...context, generation: 1, target: 'anc'});
+  expect(native.tryAmbient).toHaveBeenCalledTimes(1);
+  expect(native.tryAmbient).toHaveBeenCalledWith(
+    'normal',
+    context.epoch,
+    context.generation,
+  );
+  await click('REFRESH', context);
+  expect(native.refreshAmbient).toHaveBeenCalledWith(
+    context.epoch,
+    context.generation,
+  );
+  expect(native.refreshHosts).toHaveBeenCalledWith(
+    context.epoch,
+    context.generation,
   );
 });
 
@@ -168,6 +184,151 @@ function widgetElements(
 function widgetTexts(tree: unknown): Record<string, unknown>[] {
   return widgetElements(tree, 'TextWidget');
 }
+
+const links = (tree: unknown) =>
+  widgetElements(tree, 'FlexWidget').filter(
+    ({clickAction}) => clickAction === 'OPEN_URI',
+  );
+
+test('shows only connected hosts, with the phone first and compact overflow', () => {
+  const snapshot = {
+    ...live,
+    multipoint: {
+      ...live.multipoint,
+      hosts: {
+        observedAtMs: 1,
+        value: [
+          target,
+          secondary,
+          phone,
+          {id: 'unknown' as HostId, label: 'Unknown'},
+        ],
+      },
+    },
+  };
+  const tall = links(LibertyWidget({snapshot, height: 245}));
+  expect(tall.map(({accessibilityLabel}) => accessibilityLabel)).toEqual([
+    expect.stringContaining('Phone'),
+    expect.stringContaining('Desktop'),
+  ]);
+  for (const row of tall)
+    expect(row.clickActionData).toEqual({uri: 'libertycontrol://multipoint'});
+  const compact = LibertyWidget({snapshot, height: 128});
+  expect(links(compact)).toHaveLength(1);
+  expect(widgetTexts(compact).map(({text}) => text)).toContain('+1');
+});
+
+test('distinguishes an unknown list from a list with no connected hosts', () => {
+  for (const [hosts, label] of [
+    [null, /Список невідомий|List unknown/],
+    [
+      {observedAtMs: 1, value: [target]},
+      /Немає підключених пристроїв|No connected devices/,
+    ],
+  ] as const) {
+    const snapshot: Snapshot = {
+      ...live,
+      multipoint: {
+        ...live.multipoint,
+        hosts: hosts && {...hosts, value: [...hosts.value]},
+      },
+    };
+    expect(links(LibertyWidget({snapshot, height: 128}))).toMatchObject([
+      {accessibilityLabel: expect.stringMatching(label)},
+    ]);
+  }
+});
+
+test('uses ordered icon buttons and disables mode taps until confirmed', () => {
+  const snapshot: Snapshot = {
+    ...live,
+    ambient: {value: 'normal', observedAtMs: 1},
+  };
+  function controls(state: Snapshot) {
+    return widgetElements(
+      LibertyWidget({snapshot: state, height: 128}),
+      'FlexWidget',
+    ).filter(
+      ({clickActionData}) =>
+        clickActionData &&
+        typeof clickActionData === 'object' &&
+        'target' in clickActionData,
+    );
+  }
+  expect(controls(snapshot)).toMatchObject([
+    {
+      clickActionData: {target: 'anc'},
+      clickAction: 'MODE',
+      style: {width: 40, height: 40},
+    },
+    {
+      clickActionData: {target: 'normal'},
+      clickAction: undefined,
+      style: {backgroundColor: '#86efac'},
+    },
+    {clickActionData: {target: 'transparency'}, clickAction: 'MODE'},
+  ]);
+  expect(
+    controls({...snapshot, awaitingMode: 'anc'}).every(
+      ({clickAction}) => !clickAction,
+    ),
+  ).toBe(true);
+  expect(
+    controls({...snapshot, modeIoBusy: true}).every(
+      ({clickAction}) => !clickAction,
+    ),
+  ).toBe(true);
+});
+
+test('paints battery levels in their corresponding outline and announces their readings', () => {
+  const snapshot: Snapshot = {
+    ...live,
+    battery: {
+      observedAtMs: 1,
+      value: {
+        left: {scale: 'percent', value: 50},
+        right: {scale: 'steps', value: 1, max: 4},
+        case: null,
+      },
+    },
+  };
+  const tree = LibertyWidget({snapshot, height: 128});
+  expect(tree.props.accessibilityLabel).toMatch(
+    /50%.*1\/4.*(?:невідомо|unknown)/,
+  );
+  const icons = widgetElements(tree, 'SvgWidget');
+  expect(
+    icons
+      .slice(0, 3)
+      .every(({style}) => (style as {width: number}).width === 32),
+  ).toBe(true);
+  expect(icons.slice(3)).toMatchObject([
+    {
+      svg: expect.stringMatching(/translate\(6 0\).*height="9"/),
+      style: {width: 16, height: 16},
+    },
+    {svg: expect.stringMatching(/translate\(-6 0\).*height="4.5"/)},
+    {
+      svg: expect.stringMatching(
+        /M14,4 H36.*stroke-dasharray|stroke-dasharray.*M14,4 H36/,
+      ),
+    },
+  ]);
+  expect(icons[5].svg).not.toContain('clipPath');
+  const empty = LibertyWidget({
+    snapshot: {
+      ...snapshot,
+      battery: {
+        observedAtMs: 1,
+        value: {left: null, right: null, case: {scale: 'percent', value: 0}},
+      },
+    },
+    height: 128,
+  });
+  expect(widgetElements(empty, 'SvgWidget')[5].svg).not.toMatch(
+    /clipPath|stroke-dasharray/,
+  );
+});
 
 test('disconnected widget shows only a centered Connect button', () => {
   const withRemembered = LibertyWidget({

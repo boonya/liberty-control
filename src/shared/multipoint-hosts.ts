@@ -1,5 +1,7 @@
 import type {Host} from '@/shared/liberty-control-bridge';
 
+export const MULTIPOINT_URI = 'libertycontrol://multipoint';
+
 export function sortMultipointHosts(hosts: readonly Host[]): Host[] {
   return [...hosts].sort(
     (a, b) =>

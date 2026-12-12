@@ -1,10 +1,12 @@
-import {planHostAction, sortMultipointHosts} from '@/shared/multipoint-hosts';
+import {MULTIPOINT_URI} from '@/shared/multipoint-hosts';
+import {MultipointScreen} from './multipoint-screen';
+import {Action, Reading} from './ui-primitives';
 import React, {useEffect, useRef, useState} from 'react';
 import {
   Alert,
   AppState,
   BackHandler,
-  Pressable,
+  Linking,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -50,35 +52,6 @@ const errorMessage: Record<ErrorCode, string> = {
   invalidResponse: 'Навушники повернули некоректну відповідь.',
   internal: 'Не вдалося виконати операцію.',
 };
-
-function Action({
-  label,
-  onPress,
-  disabled = false,
-  selected,
-}: {
-  label: string;
-  onPress: () => void;
-  disabled?: boolean;
-  selected?: boolean;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{disabled, selected}}
-      disabled={disabled}
-      onPress={onPress}
-      android_ripple={{color: '#15803d'}}
-      style={[styles.button, disabled && styles.buttonDisabled]}
-    >
-      <Text style={styles.buttonLabel}>{label}</Text>
-    </Pressable>
-  );
-}
-
-function Reading({label, value}: {label: string; value: string}) {
-  return <Text style={styles.text}>{`${label}: ${value}`}</Text>;
-}
 
 function BatteryIcon({
   label,
@@ -739,180 +712,6 @@ function ExperimentalAmbient({
   );
 }
 
-function MultipointHostsRequest({
-  snapshot,
-  request,
-  manage,
-  mark,
-}: {
-  snapshot: Snapshot;
-  request: NonNullable<LibertyControlUiPort['bridge']['refreshHosts']>;
-  manage?: LibertyControlUiPort['bridge']['setHostConnection'];
-  mark?: LibertyControlUiPort['bridge']['markThisPhone'];
-}) {
-  const busy = useRef(false);
-  const [result, setResult] = useState('');
-  const [pending, setPending] = useState(false);
-  const {ownerEpoch, generation, modeIoBusy} = snapshot;
-  const latest = useRef(snapshot);
-  latest.current = snapshot;
-
-  useEffect(() => {
-    const read = () => {
-      if (
-        AppState.currentState === 'background' ||
-        AppState.currentState === 'inactive' ||
-        busy.current ||
-        latest.current.modeIoBusy
-      )
-        return;
-      request(ownerEpoch, generation).catch(() => {});
-    };
-    read();
-    const timer = setInterval(read, 10000);
-    const listener = AppState.addEventListener('change', (state) => {
-      if (state === 'active') read();
-    });
-    return () => {
-      clearInterval(timer);
-      listener.remove();
-    };
-  }, [ownerEpoch, generation, request]);
-
-  const hosts = sortMultipointHosts(snapshot.multipoint.hosts?.value ?? []);
-  const enabled = snapshot.multipoint.enabled?.value;
-  return (
-    <>
-      <Reading
-        label="Multipoint"
-        value={
-          enabled === undefined ? unknown : enabled ? 'Увімкнено' : 'Вимкнено'
-        }
-      />
-      {!hosts.length && (
-        <Reading
-          label="Пристрої Multipoint"
-          value={snapshot.multipoint.hosts ? 'Немає' : unknown}
-        />
-      )}
-      {hosts.map((host) => {
-        const label = host.label ?? 'Пристрій без назви';
-        const status =
-          host.connected === undefined
-            ? unknown
-            : host.connected
-              ? 'підключено'
-              : 'не підключено';
-        const plan = planHostAction(hosts, host);
-        return (
-          <View key={host.id}>
-            <Reading
-              label={label + (host.thisPhone ? ' · Цей телефон' : '')}
-              value={status}
-            />
-            {manage && plan && enabled === true && (
-              <Action
-                label={`${plan.secondary ? 'Перемкнути на' : plan.connect ? 'Підключити' : 'Від’єднати'}: ${label}`}
-                disabled={pending || !!modeIoBusy || !!snapshot.awaitingMode}
-                onPress={() =>
-                  Alert.alert(
-                    'Підтвердити зміну Multipoint?',
-                    plan.secondary
-                      ? `Від’єднати ${plan.secondary.label ?? 'пристрій без назви'} і підключити ${label}?`
-                      : label,
-                    [
-                      {text: 'Скасувати', style: 'cancel'},
-                      {
-                        text: 'Підтвердити',
-                        onPress: async () => {
-                          if (busy.current) return;
-                          busy.current = true;
-                          setPending(true);
-                          try {
-                            const confirmed = await manage(
-                              ownerEpoch,
-                              generation,
-                              host.id,
-                              plan.connect,
-                              plan.secondary?.id ?? null,
-                            );
-                            setResult(
-                              confirmed
-                                ? 'Зміну Multipoint підтверджено.'
-                                : 'Зміну Multipoint не підтверджено. Перевірте список.',
-                            );
-                          } catch {
-                            setResult(
-                              'Зміну Multipoint не підтверджено. Перевірте список.',
-                            );
-                          } finally {
-                            busy.current = false;
-                            setPending(false);
-                          }
-                        },
-                      },
-                    ],
-                  )
-                }
-              />
-            )}
-          </View>
-        );
-      })}
-      {mark &&
-        !hosts.some((host) => host.thisPhone) &&
-        hosts
-          .filter((host) => host.connected)
-          .map((host) => (
-            <Action
-              key={`mark:${host.id}`}
-              label={`Це мій телефон: ${host.label ?? 'Пристрій без назви'}`}
-              disabled={pending || !!modeIoBusy}
-              onPress={() =>
-                Alert.alert(
-                  'Позначити як цей телефон?',
-                  'Застосунок блокуватиме від’єднання цього пристрою.',
-                  [
-                    {text: 'Скасувати', style: 'cancel'},
-                    {
-                      text: 'Позначити',
-                      onPress: async () => {
-                        if (busy.current) return;
-                        busy.current = true;
-                        setPending(true);
-                        try {
-                          const saved = await mark(
-                            ownerEpoch,
-                            generation,
-                            host.id,
-                          );
-                          setResult(
-                            saved
-                              ? 'Телефон позначено.'
-                              : 'Не вдалося позначити пристрій.',
-                          );
-                        } catch {
-                          setResult('Не вдалося позначити пристрій.');
-                        } finally {
-                          busy.current = false;
-                          setPending(false);
-                        }
-                      },
-                    },
-                  ],
-                )
-              }
-            />
-          ))}
-      {!!result && (
-        <Text style={styles.text} accessibilityLiveRegion="polite">
-          {result}
-        </Text>
-      )}
-    </>
-  );
-}
-
 function ModeComparison({
   snapshot,
   run,
@@ -1035,6 +834,28 @@ function Screens({port}: {port?: LibertyControlUiPort}) {
     return () => subscription.remove();
   }, [screen]);
 
+  useEffect(() => {
+    let mounted = true;
+    let opened = false;
+    const open = (url: string | null) => {
+      if (mounted && url === MULTIPOINT_URI) {
+        opened = true;
+        setScreen('multipoint');
+      }
+    };
+    const subscription = Linking.addEventListener('url', ({url}) => open(url));
+    Linking.getInitialURL().then(
+      (url) => {
+        if (!opened) open(url);
+      },
+      () => {},
+    );
+    return () => {
+      mounted = false;
+      subscription.remove();
+    };
+  }, []);
+
   const readOnly =
     snapshot?.channel.phase === 'readOnlyObserved' &&
     snapshot.channel.candidateId !== null &&
@@ -1044,8 +865,6 @@ function Screens({port}: {port?: LibertyControlUiPort}) {
   useEffect(() => {
     if (readOnly)
       setScreen((previous) => (previous === 'picker' ? 'home' : previous));
-    else
-      setScreen((previous) => (previous === 'multipoint' ? 'home' : previous));
   }, [readOnly]);
   const ready = snapshot !== null && isReady(snapshot);
   const activeId = snapshot?.channel.candidateId;
@@ -1082,6 +901,21 @@ function Screens({port}: {port?: LibertyControlUiPort}) {
       phase === 'validating' ||
       pending === 'connect' ||
       pending === 'connectReadOnly');
+  if (screen === 'multipoint') {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <ScrollView key="multipoint" contentContainerStyle={styles.content}>
+          <MultipointScreen
+            snapshot={snapshot}
+            available={readOnly}
+            loading={snapshot === null && uiError !== 'snapshot'}
+            bridge={port?.bridge}
+            onBack={() => setScreen('home')}
+          />
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
   const homeTitle =
     readOnly || ready
       ? (activeLabel ?? 'Liberty 5')
@@ -1091,11 +925,7 @@ function Screens({port}: {port?: LibertyControlUiPort}) {
     <SafeAreaView style={styles.safeArea}>
       <ScrollView contentContainerStyle={styles.content}>
         <Text accessibilityRole="header" style={styles.title}>
-          {screen === 'multipoint'
-            ? 'Multipoint'
-            : screen === 'picker'
-              ? 'Вибір навушників'
-              : homeTitle}
+          {screen === 'picker' ? 'Вибір навушників' : homeTitle}
         </Text>
         {screen === 'picker' && activeLabel !== undefined && (
           <Text style={styles.text}>{activeLabel}</Text>
@@ -1110,7 +940,7 @@ function Screens({port}: {port?: LibertyControlUiPort}) {
             {errorMessage[error.code]}
           </Text>
         )}
-        {readOnly && snapshot && screen !== 'multipoint' && (
+        {readOnly && snapshot && (
           <>
             <Text style={styles.text}>Підключено (експериментально)</Text>
             <Observations snapshot={snapshot} />
@@ -1150,7 +980,7 @@ function Screens({port}: {port?: LibertyControlUiPort}) {
             />
           </>
         )}
-        {canDisconnect && screen !== 'multipoint' && (
+        {canDisconnect && (
           <Action
             label={
               readOnly || pending === 'connectReadOnly'
@@ -1161,21 +991,6 @@ function Screens({port}: {port?: LibertyControlUiPort}) {
             disabled={pending === 'disconnect'}
           />
         )}
-        {screen === 'multipoint' &&
-          readOnly &&
-          snapshot &&
-          port?.bridge.refreshHosts && (
-            <>
-              <Action label="Назад" onPress={() => setScreen('home')} />
-              <MultipointHostsRequest
-                key={`hosts:${snapshot.ownerEpoch}:${snapshot.generation}`}
-                snapshot={snapshot}
-                request={port.bridge.refreshHosts}
-                manage={port.bridge.setHostConnection}
-                mark={port.bridge.markThisPhone}
-              />
-            </>
-          )}
         {screen === 'home' && !readOnly && (
           <>
             {!ready && (
@@ -1281,23 +1096,5 @@ const styles = StyleSheet.create({
   },
   readings: {
     gap: 4,
-  },
-  button: {
-    minHeight: 48,
-    justifyContent: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-    borderRadius: 12,
-    backgroundColor: '#16a34a',
-    overflow: 'hidden',
-  },
-  buttonDisabled: {
-    backgroundColor: '#475569',
-  },
-  buttonLabel: {
-    color: '#ffffff',
-    fontSize: 16,
-    fontWeight: '600',
-    textAlign: 'center',
   },
 });
