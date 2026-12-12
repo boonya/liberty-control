@@ -50,7 +50,7 @@ jobs:
             exit 1
           fi
           umask 077
-          key=../.tooling/signing/liberty5-test.keystore
+          key=../.tooling/signing/liberty-control-test.keystore
           mkdir -p "$(dirname "$key")"
           trap 'rm -f -- "$key"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key"
@@ -65,7 +65,7 @@ jobs:
           echo "$certs"
           grep -Fxq 'Signer #1 certificate SHA-256 digest: c53a81520ddbe1765d4225325e2f3fedc6da67628cc79dfb9b78ee3bf11f5870' <<< "$certs"
           badging=$("$tools/aapt2" dump badging "$apk")
-          echo "$badging" | grep -E "^package: name='com\.liberty5control' versionCode='[0-9]+'"
+          echo "$badging" | grep -E "^package: name='dev\.boonya\.libertycontrol' versionCode='[0-9]+'"
           version=$(jq -er '.version | select(type == "string" and length > 0)' package.json)
           grep -Fq "versionName='${version}'" <<< "$badging"
           python3 -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); assert z.getinfo("assets/index.android.bundle").file_size > 0' "$apk"

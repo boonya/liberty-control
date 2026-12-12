@@ -18,7 +18,7 @@ import type {
   Candidate,
   CandidateId,
   ErrorCode,
-  Liberty5UiPort,
+  LibertyControlUiPort,
   ModeAction,
   ModeSetting,
   Result,
@@ -26,9 +26,9 @@ import type {
   A3957StateEvidence,
   SdpEvidence,
   Snapshot,
-} from './liberty5-bridge';
-import {nativeLiberty5Port} from './native-liberty5';
-import {isReady, useLiberty5} from './use-liberty5';
+} from './liberty-control-bridge';
+import {nativeLibertyControlPort} from './native-liberty-control';
+import {isReady, useLibertyControl} from './use-liberty-control';
 
 type Screen = 'home' | 'picker' | 'multipoint';
 const unknown = 'Невідомо';
@@ -195,7 +195,7 @@ function SdpDiagnostic({
   disabled,
 }: {
   id: CandidateId;
-  lookup: NonNullable<Liberty5UiPort['lookupSdpServices']>;
+  lookup: NonNullable<LibertyControlUiPort['lookupSdpServices']>;
   disabled: boolean;
 }) {
   const running = useRef(false);
@@ -283,7 +283,7 @@ function RfcommDiagnostic({
 }: {
   id: CandidateId;
   diagnostic: NonNullable<
-    Liberty5UiPort['rfcommDiagnostic' | 'a3957StateDiagnostic']
+    LibertyControlUiPort['rfcommDiagnostic' | 'a3957StateDiagnostic']
   >;
   mode?: 'transport' | 'request' | 'passive';
   disabled: boolean;
@@ -417,8 +417,8 @@ function Picker({
   selected,
   onSelect,
 }: {
-  consumer: ReturnType<typeof useLiberty5>;
-  port: Liberty5UiPort | undefined;
+  consumer: ReturnType<typeof useLibertyControl>;
+  port: LibertyControlUiPort | undefined;
   selected: Candidate | null;
   onSelect: (candidate: Candidate) => void;
 }) {
@@ -619,8 +619,8 @@ function ExperimentalAmbient({
   disabled,
 }: {
   snapshot: Snapshot;
-  run: NonNullable<Liberty5UiPort['bridge']['tryAmbient']>;
-  refresh?: Liberty5UiPort['bridge']['refreshAmbient'];
+  run: NonNullable<LibertyControlUiPort['bridge']['tryAmbient']>;
+  refresh?: LibertyControlUiPort['bridge']['refreshAmbient'];
   disabled: boolean;
 }) {
   const busy = useRef(false);
@@ -746,9 +746,9 @@ function MultipointHostsRequest({
   mark,
 }: {
   snapshot: Snapshot;
-  request: NonNullable<Liberty5UiPort['bridge']['refreshHosts']>;
-  manage?: Liberty5UiPort['bridge']['setHostConnection'];
-  mark?: Liberty5UiPort['bridge']['markThisPhone'];
+  request: NonNullable<LibertyControlUiPort['bridge']['refreshHosts']>;
+  manage?: LibertyControlUiPort['bridge']['setHostConnection'];
+  mark?: LibertyControlUiPort['bridge']['markThisPhone'];
 }) {
   const busy = useRef(false);
   const [result, setResult] = useState('');
@@ -919,7 +919,7 @@ function ModeComparison({
   disabled,
 }: {
   snapshot: Snapshot;
-  run: NonNullable<Liberty5UiPort['bridge']['modeDiagnostic']>;
+  run: NonNullable<LibertyControlUiPort['bridge']['modeDiagnostic']>;
   disabled: boolean;
 }) {
   const busy = useRef(false);
@@ -1005,14 +1005,14 @@ function ModeComparison({
   );
 }
 
-function Screens({port}: {port?: Liberty5UiPort}) {
+function Screens({port}: {port?: LibertyControlUiPort}) {
   const [screen, setScreen] = useState<Screen>('home');
   const [selection, setSelection] = useState<{
     candidate: Candidate;
     epoch: string;
-    port: Liberty5UiPort;
+    port: LibertyControlUiPort;
   } | null>(null);
-  const consumer = useLiberty5(port, true);
+  const consumer = useLibertyControl(port, true);
   const {snapshot, commandError, pending, list, uiError} = consumer.state;
   const selected =
     selection?.port === port && selection?.epoch === snapshot?.ownerEpoch
@@ -1244,9 +1244,9 @@ function Screens({port}: {port?: Liberty5UiPort}) {
 }
 
 export default function App({
-  port = nativeLiberty5Port,
+  port = nativeLibertyControlPort,
 }: {
-  port?: Liberty5UiPort;
+  port?: LibertyControlUiPort;
 }) {
   return (
     <SafeAreaProvider>

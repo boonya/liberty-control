@@ -12,7 +12,7 @@ export TMPDIR="$project/.tooling/tmp"
 export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
 
 mkdir -p "$TMPDIR" "$ANDROID_USER_HOME" "$project/.tooling/signing"
-key="$project/.tooling/signing/liberty5-test.keystore"
+key="$project/.tooling/signing/liberty-control-test.keystore"
 if [[ ! -f "$key" ]]; then
   (umask 077
     "$JAVA_HOME/bin/keytool" -genkeypair -storetype PKCS12 -keystore "$key" \

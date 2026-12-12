@@ -14,7 +14,7 @@ import type {
   HostId,
   RememberedSelection,
   Snapshot,
-} from './liberty5-bridge';
+} from './liberty-control-bridge';
 
 const uk = Intl.DateTimeFormat()
   .resolvedOptions()
