@@ -1,6 +1,6 @@
 import {NativeModules} from 'react-native';
 import type {WidgetTaskHandler} from 'react-native-android-widget';
-import {libertyWidgetTask} from './liberty-widget';
+import {LibertyWidget, libertyWidgetTask} from './liberty-widget';
 import type {CandidateId, HostId, Snapshot} from './liberty-control-bridge';
 
 jest.mock('react-native-android-widget', () => ({
@@ -142,4 +142,54 @@ test('offline widget explicitly connects only to its currently remembered bonded
   expect(native.openControlApp).toHaveBeenCalledTimes(1);
   expect(native.connectReadOnly).toHaveBeenCalledTimes(1);
   expect(latest().remembered).toBeUndefined();
+});
+
+function widgetTexts(tree: unknown): Record<string, unknown>[] {
+  if (Array.isArray(tree)) return tree.flatMap(widgetTexts);
+  if (!tree || typeof tree !== 'object' || !('props' in tree)) return [];
+  const element = tree as {
+    type: unknown;
+    props: {children?: unknown} & Record<string, unknown>;
+  };
+  return [
+    ...(element.type === 'TextWidget' ? [element.props] : []),
+    ...widgetTexts(element.props.children),
+  ];
+}
+
+test('disconnected widget shows only a centered Connect button', () => {
+  const withRemembered = LibertyWidget({
+    snapshot: idle,
+    height: 245,
+    remembered: id,
+  });
+  const texts = widgetTexts(withRemembered);
+  expect(texts).toHaveLength(1);
+  expect(texts[0].text).toMatch(/Підключити|Connect/);
+  expect(texts[0].clickAction).toBe('CONNECT_LAST');
+  expect(texts[0].clickActionData).toEqual({
+    epoch: idle.ownerEpoch,
+    generation: idle.generation,
+    id,
+  });
+  expect(
+    (withRemembered as {props: {style: unknown}}).props.style,
+  ).toMatchObject({justifyContent: 'center', alignItems: 'center'});
+
+  const withoutRemembered = LibertyWidget({snapshot: idle, height: 245});
+  const openTexts = widgetTexts(withoutRemembered);
+  expect(openTexts).toHaveLength(1);
+  expect(openTexts[0].clickAction).toBe('OPEN_APP');
+});
+
+test('connecting widget keeps the status text and hides the Connect button', () => {
+  const connecting: Snapshot = {
+    ...idle,
+    channel: {phase: 'connecting', candidateId: id, error: null},
+  };
+  const texts = widgetTexts(
+    LibertyWidget({snapshot: connecting, height: 245, remembered: id}),
+  );
+  expect(texts.map((node) => node.text)).toContain('Liberty Control');
+  expect(texts.some((node) => node.clickAction === 'CONNECT_LAST')).toBe(false);
 });

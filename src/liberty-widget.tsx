@@ -100,6 +100,40 @@ export function LibertyWidget({
     });
   const detail = {fontSize: 12, color: '#dcfce7'} as const;
 
+  if (!connected && !connecting) {
+    return (
+      <FlexWidget
+        style={{
+          width: 'match_parent',
+          height: 'match_parent',
+          flexDirection: 'column',
+          justifyContent: 'center',
+          alignItems: 'center',
+          padding: 8,
+          backgroundColor: '#052e16',
+          borderRadius: 16,
+        }}
+      >
+        <TextWidget
+          text={text('Підключити', 'Connect')}
+          clickAction={remembered ? 'CONNECT_LAST' : 'OPEN_APP'}
+          clickActionData={
+            remembered ? {...context, id: remembered} : undefined
+          }
+          style={{
+            fontSize: 16,
+            fontWeight: 'bold',
+            color: '#ffffff',
+            backgroundColor: '#16a34a',
+            paddingHorizontal: 24,
+            paddingVertical: 12,
+            borderRadius: 24,
+          }}
+        />
+      </FlexWidget>
+    );
+  }
+
   return (
     <FlexWidget
       style={{
@@ -127,20 +161,6 @@ export function LibertyWidget({
         clickAction={connected ? undefined : 'OPEN_APP'}
         style={detail}
       />
-      {!connected && !connecting && (
-        <TextWidget
-          text={
-            remembered
-              ? text('Підключити', 'Connect')
-              : text('Відкрити застосунок', 'Open app')
-          }
-          clickAction={remembered ? 'CONNECT_LAST' : 'OPEN_APP'}
-          clickActionData={
-            remembered ? {...context, id: remembered} : undefined
-          }
-          style={{...detail, padding: 4}}
-        />
-      )}
       {!connected && notice && <TextWidget text={notice} style={detail} />}
       {connected && confirmation ? (
         <FlexWidget style={{flexDirection: 'column'}}>
