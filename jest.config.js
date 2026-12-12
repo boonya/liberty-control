@@ -1,5 +1,8 @@
 module.exports = {
   preset: '@react-native/jest-preset',
+  moduleNameMapper: {
+    '^@/(.*)$': '<rootDir>/src/$1',
+  },
   roots: ['<rootDir>/src'],
   haste: {
     defaultPlatform: 'android',

@@ -1,5 +1,5 @@
 /* eslint-disable react-native/no-inline-styles -- Widget styles are serialized, not React Native view styles. */
-import {planHostAction, sortMultipointHosts} from './multipoint-hosts';
+import {planHostAction, sortMultipointHosts} from '@/shared/multipoint-hosts';
 import React from 'react';
 import {NativeModules} from 'react-native';
 import {
@@ -14,7 +14,7 @@ import type {
   HostId,
   RememberedSelection,
   Snapshot,
-} from './liberty-control-bridge';
+} from '@/shared/liberty-control-bridge';
 
 const uk = Intl.DateTimeFormat()
   .resolvedOptions()

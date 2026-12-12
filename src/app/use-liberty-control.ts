@@ -8,7 +8,7 @@ import type {
   Result,
   RememberedSelection,
   Snapshot,
-} from './liberty-control-bridge';
+} from '@/shared/liberty-control-bridge';
 
 type Command = 'connect' | 'connectReadOnly' | 'disconnect' | 'refresh';
 type List =

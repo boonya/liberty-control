@@ -15,7 +15,7 @@ import type {
   A3957StateEvidence,
   RememberedSelection,
   Snapshot,
-} from './liberty-control-bridge';
+} from '@/shared/liberty-control-bridge';
 
 type NativeLibertyControl = Omit<LibertyControlBridge, 'observeSnapshot'> & {
   lookupSdpServices(id: CandidateId): Promise<Result<SdpEvidence>>;

@@ -1,4 +1,4 @@
-import {planHostAction, sortMultipointHosts} from './multipoint-hosts';
+import {planHostAction, sortMultipointHosts} from '@/shared/multipoint-hosts';
 import React, {useEffect, useRef, useState} from 'react';
 import {
   Alert,
@@ -26,9 +26,9 @@ import type {
   A3957StateEvidence,
   SdpEvidence,
   Snapshot,
-} from './liberty-control-bridge';
-import {nativeLibertyControlPort} from './native-liberty-control';
-import {isReady, useLibertyControl} from './use-liberty-control';
+} from '@/shared/liberty-control-bridge';
+import {nativeLibertyControlPort} from '@/app/native-liberty-control';
+import {isReady, useLibertyControl} from '@/app/use-liberty-control';
 
 type Screen = 'home' | 'picker' | 'multipoint';
 const unknown = 'Невідомо';

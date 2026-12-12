@@ -1,7 +1,7 @@
 import React from 'react';
 import {BackHandler} from 'react-native';
 import {act, fireEvent, render, screen} from '@testing-library/react-native';
-import App from './app';
+import App from '@/app';
 
 jest.mock(
   'react-native-safe-area-context',
