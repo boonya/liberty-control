@@ -68,7 +68,7 @@ function Action({
       accessibilityState={{disabled, selected}}
       disabled={disabled}
       onPress={onPress}
-      android_ripple={{color: '#4338ca'}}
+      android_ripple={{color: '#15803d'}}
       style={[styles.button, disabled && styles.buttonDisabled]}
     >
       <Text style={styles.buttonLabel}>{label}</Text>
@@ -152,7 +152,7 @@ const batteryStyles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: '#31b783',
+    backgroundColor: '#16a34a',
   },
   seam: {
     position: 'absolute',
@@ -1288,7 +1288,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 20,
     borderRadius: 12,
-    backgroundColor: '#3730a3',
+    backgroundColor: '#16a34a',
     overflow: 'hidden',
   },
   buttonDisabled: {

@@ -98,7 +98,7 @@ export function LibertyWidget({
         plan: planHostAction(hosts ?? [], host),
       };
     });
-  const detail = {fontSize: 12, color: '#e0e7ff'} as const;
+  const detail = {fontSize: 12, color: '#dcfce7'} as const;
 
   return (
     <FlexWidget
@@ -107,7 +107,7 @@ export function LibertyWidget({
         height: 'match_parent',
         flexDirection: 'column',
         padding: 8,
-        backgroundColor: '#172554',
+        backgroundColor: '#052e16',
         borderRadius: 16,
       }}
     >
