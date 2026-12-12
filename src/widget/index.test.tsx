@@ -194,6 +194,9 @@ test('connecting widget keeps the status text and hides the Connect button', () 
   const texts = widgetTexts(
     LibertyWidget({snapshot: connecting, height: 245, remembered: id}),
   );
-  expect(texts.map((node) => node.text)).toContain('Liberty Control');
+  expect(texts.map((node) => node.text)).not.toContain('Liberty Control');
+  expect(texts.map((node) => node.text)).toContainEqual(
+    expect.stringMatching(/Підключення…|Connecting…/),
+  );
   expect(texts.some((node) => node.clickAction === 'CONNECT_LAST')).toBe(false);
 });

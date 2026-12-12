@@ -146,11 +146,6 @@ export function LibertyWidget({
       }}
     >
       <TextWidget
-        clickAction="OPEN_APP"
-        text="Liberty Control"
-        style={{fontSize: 15, fontWeight: 'bold', color: '#ffffff'}}
-      />
-      <TextWidget
         text={
           connected
             ? text('Підключено', 'Connected')
