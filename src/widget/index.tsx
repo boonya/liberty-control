@@ -1,151 +1,155 @@
 /* eslint-disable react-native/no-inline-styles -- Widget styles are serialized, not React Native view styles. */
-import {planHostAction, sortMultipointHosts} from '@/shared/multipoint-hosts';
+import {sortMultipointHosts} from '@/shared/multipoint-hosts';
 import React from 'react';
 import {NativeModules} from 'react-native';
 import {
   FlexWidget,
   ImageWidget,
+  SvgWidget,
   TextWidget,
   type WidgetTaskHandler,
 } from 'react-native-android-widget';
 import type {
   AmbientMode,
-  BatteryReading,
   CandidateId,
-  HostId,
   RememberedSelection,
   Snapshot,
 } from '@/shared/liberty-control-bridge';
+import {modeGlyph} from '@/icons/widget';
+import {batteryLevels} from '@/shared/battery';
+import {HEADPHONES_URI, MULTIPOINT_URI} from '@/shared/routes';
+import {WidgetBatteryLevels} from './battery-levels';
 
 const uk = Intl.DateTimeFormat()
   .resolvedOptions()
   .locale.toLowerCase()
   .startsWith('uk');
 const text = (ua: string, en: string) => (uk ? ua : en);
-const battery = (reading?: BatteryReading | null) =>
-  reading?.scale === 'steps'
-    ? `${reading.value}/${reading.max}`
-    : reading
-      ? `${reading.value}%`
-      : '—';
-
-const commands: [AmbientMode, string][] = [
-  ['anc', 'ANC'],
-  ['transparency', text('Прозорість', 'Transparency')],
-  ['normal', text('Звичайний', 'Normal')],
-];
+const commands: readonly AmbientMode[] = ['anc', 'normal', 'transparency'];
+const modeLabels: Record<AmbientMode, string> = {
+  anc: text('ANC, шумозаглушення', 'ANC, noise cancellation'),
+  normal: text('Звичайний', 'Normal'),
+  transparency: text('Прозорість', 'Transparency'),
+};
+const notices = {
+  connectFailed: [
+    text('Помилка зв’язку', 'Connect failed'),
+    text('Не вдалося підключити', 'Could not connect'),
+  ],
+  waiting: [
+    text('Очікуємо…', 'Waiting…'),
+    text('Очікуємо на режим', 'Waiting for mode'),
+  ],
+  retryMode: [
+    text('Вибери ще раз', 'Try again'),
+    text(
+      'Оновлюємо стан. Вибери режим ще раз.',
+      'Refreshing. Select the mode again.',
+    ),
+  ],
+  modeFailed: [
+    text('Режим не змінено', 'Mode unconfirmed'),
+    text('Режим не підтверджено', 'Mode not confirmed'),
+  ],
+} as const;
+type Notice = keyof typeof notices;
 let commandRunning = false;
 let initialHostRead: string | undefined;
-type Confirmation = {
-  token: number;
-  epoch: string;
-  generation: number;
-  id: HostId;
-  connect: boolean;
-  label: string;
-  secondary: HostId | null;
-  secondaryLabel?: string;
-  expires: number;
-};
-const confirmations = new Map<number, Confirmation>();
-let nextToken = 0;
+
+const detail = {fontSize: 12, color: '#dcfce7'} as const;
+const widgetStyle = {
+  width: 'match_parent',
+  height: 'match_parent',
+  flexDirection: 'column',
+  backgroundColor: '#052e16',
+  borderRadius: 16,
+} as const;
+const arrow = require('../icons/chevron-right.png');
+
+function widgetLayout(width: number, height: number) {
+  const horizontal = width >= 268 ? 8 : 4;
+  const gap = width >= 268 ? 6 : 4;
+  const scale = Math.min(1, height / 128);
+  const vertical = Math.floor(8 * scale);
+  const wide = height >= 186;
+  const header = Math.floor((wide ? 28 : 22) * scale);
+  const battery = Math.floor((wide ? 38 : 24) * scale);
+  const hosts = Math.floor((wide ? 24 : 18) * scale);
+  const inner = Math.max(0, width - 2 * horizontal);
+  const free = height - vertical * 2 - header - battery - hosts;
+  const mode = Math.max(
+    0,
+    Math.floor(Math.min(80, (inner - gap * 2) / 3, free)),
+  );
+  const icon = Math.max(
+    0,
+    Math.min(64, mode - 8, Math.round(32 + (mode - 48))),
+  );
+  return {
+    horizontal,
+    vertical,
+    gap,
+    header,
+    battery,
+    hosts,
+    inner,
+    mode,
+    icon,
+    spacer: free - mode,
+  };
+}
 
 export function LibertyWidget({
   snapshot,
-  height,
+  width = 160,
+  height = 128,
   notice,
-  confirmation,
   remembered,
 }: {
   snapshot: Snapshot | null;
-  height: number;
-  notice?: string;
-  confirmation?: Confirmation;
+  width?: number;
+  height?: number;
+  notice?: Notice;
   remembered?: CandidateId;
 }) {
-  const available =
+  const bluetoothOn =
     snapshot?.bluetooth.permission === 'granted' &&
-    snapshot.bluetooth.adapter === 'on' &&
-    !snapshot.channel.error;
-  const phase =
-    snapshot?.bluetooth.permission === 'granted' &&
-    snapshot.bluetooth.adapter === 'on'
-      ? snapshot.channel.phase
-      : 'idle';
+    snapshot.bluetooth.adapter === 'on';
+  const phase = bluetoothOn ? snapshot.channel.phase : 'idle';
   const connected =
-    available && (phase === 'ready' || phase === 'readOnlyObserved');
+    bluetoothOn &&
+    !snapshot.channel.error &&
+    (phase === 'readOnlyObserved' || phase === 'ready');
   const connecting = phase === 'connecting' || phase === 'validating';
-  const levels = snapshot?.battery?.value;
-  const mode = snapshot?.ambient?.value;
-  const hosts = snapshot?.multipoint.hosts?.value;
-  const interactive = phase === 'readOnlyObserved' && !snapshot?.modeIoBusy;
   const context = {
     epoch: snapshot?.ownerEpoch,
     generation: snapshot?.generation,
   };
-  const visible = Math.max(1, Math.floor((height - 105) / 20));
-  const rows = sortMultipointHosts(hosts ?? [])
-    .slice(0, visible)
-    .map((host) => {
-      const name = host.label ?? text('Без назви', 'Unnamed');
-      const phone = host.thisPhone
-        ? text(' · цей телефон', ' · this phone')
-        : '';
-      const status =
-        host.connected === undefined ? '' : host.connected ? '● ' : '○ ';
-      return {
-        ...host,
-        label: status + name + phone,
-        plan: planHostAction(hosts ?? [], host),
-      };
-    });
-  const detail = {fontSize: 12, color: '#dcfce7'} as const;
-  const settingsButton = (
-    <ImageWidget
-      image={require('./settings.png')}
-      imageWidth={24}
-      imageHeight={24}
-      resizeMode="contain"
-      clickAction="OPEN_APP"
-      accessibilityLabel={text('Налаштування', 'Settings')}
-    />
-  );
-
-  if (!connected && !connecting) {
+  const errorLabel = notice && notices[notice][1];
+  if (!connected) {
+    const connect = text('Підключити', 'Connect');
+    const progress = text('Підключення…', 'Connecting…');
     return (
       <FlexWidget
         style={{
-          width: 'match_parent',
-          height: 'match_parent',
-          flexDirection: 'column',
+          ...widgetStyle,
+          alignItems: 'center',
+          justifyContent: 'center',
           padding: 8,
-          backgroundColor: '#052e16',
-          borderRadius: 16,
         }}
+        accessibilityLabel={connecting ? progress : errorLabel}
       >
-        <FlexWidget
-          style={{
-            flexDirection: 'row',
-            justifyContent: 'flex-end',
-            width: 'match_parent',
-          }}
-        >
-          {settingsButton}
-        </FlexWidget>
-        <FlexWidget
-          style={{
-            flex: 1,
-            flexDirection: 'column',
-            justifyContent: 'center',
-            alignItems: 'center',
-            width: 'match_parent',
-          }}
-        >
+        {connecting ? (
+          <TextWidget text={progress} style={detail} />
+        ) : (
           <TextWidget
-            text={text('Підключити', 'Connect')}
-            clickAction={remembered ? 'CONNECT_LAST' : 'OPEN_APP'}
+            text={connect}
+            accessibilityLabel={
+              errorLabel ? `${connect}. ${errorLabel}` : connect
+            }
+            clickAction={remembered ? 'CONNECT_LAST' : 'OPEN_URI'}
             clickActionData={
-              remembered ? {...context, id: remembered} : undefined
+              remembered ? {...context, id: remembered} : {uri: HEADPHONES_URI}
             }
             style={{
               fontSize: 16,
@@ -157,169 +161,208 @@ export function LibertyWidget({
               borderRadius: 24,
             }}
           />
-        </FlexWidget>
+        )}
       </FlexWidget>
     );
   }
 
+  const layout = widgetLayout(width, height);
+  const name = snapshot.channel.deviceName || 'Liberty 5';
+  const mode = snapshot.ambient?.value;
+  const interactive =
+    phase === 'readOnlyObserved' &&
+    !snapshot.modeIoBusy &&
+    !snapshot.awaitingMode;
+  const batteries = batteryLevels(snapshot.battery?.value, uk ? 'uk' : 'en');
+  const hosts = snapshot.multipoint.hosts?.value;
+  const names = sortMultipointHosts(
+    hosts?.filter((host) => host.connected === true) ?? [],
+  )
+    .map((host) => host.label?.trim())
+    .filter(Boolean)
+    .join(', ');
+  const hostsLabel =
+    names ||
+    (hosts
+      ? text(
+          'Немає підключених пристроїв з іменем',
+          'No named connected devices',
+        )
+      : text('Список невідомий', 'List unknown'));
+  const statusNotice =
+    notice ?? (snapshot.awaitingMode ? 'waiting' : undefined);
+  const [shortMessage, message] = statusNotice ? notices[statusNotice] : [];
+  const summary = [
+    name,
+    message,
+    mode
+      ? `${modeLabels[mode]} (${text('активний режим', 'active mode')})`
+      : text('Режим невідомий', 'Mode unknown'),
+    ...batteries.map(({label}) => label),
+  ]
+    .filter(Boolean)
+    .join('. ');
+
   return (
     <FlexWidget
       style={{
-        width: 'match_parent',
-        height: 'match_parent',
-        flexDirection: 'column',
-        padding: 8,
-        backgroundColor: '#052e16',
-        borderRadius: 16,
+        ...widgetStyle,
+        paddingHorizontal: layout.horizontal,
+        paddingVertical: layout.vertical,
       }}
+      accessibilityLabel={summary}
     >
       <FlexWidget
         style={{
-          flexDirection: 'row',
-          justifyContent: 'space-between',
-          alignItems: 'flex-start',
           width: 'match_parent',
+          height: layout.header,
+          flexDirection: 'row',
+          alignItems: 'center',
+          flexGap: 4,
         }}
       >
-        <TextWidget
-          text={
-            connected
-              ? text('Підключено', 'Connected')
-              : connecting
-                ? text('Підключення…', 'Connecting…')
-                : text('Не підключено', 'Not connected')
-          }
-          clickAction={connected ? undefined : 'OPEN_APP'}
-          style={detail}
-        />
-        {settingsButton}
-      </FlexWidget>
-      {!connected && notice && <TextWidget text={notice} style={detail} />}
-      {connected && confirmation ? (
-        <FlexWidget style={{flexDirection: 'column'}}>
+        <FlexWidget style={{width: 0, flex: 1}}>
           <TextWidget
-            text={`${confirmation.secondary ? text('Перемкнути на', 'Switch to') : confirmation.connect ? text('Підключити', 'Connect') : text('Від’єднати', 'Disconnect')}: ${confirmation.label}?`}
+            text={name}
+            maxLines={1}
+            truncate="END"
+            style={{
+              ...detail,
+              fontSize: layout.header >= 28 ? 16 : 13,
+              fontWeight: 'bold',
+            }}
+          />
+        </FlexWidget>
+        <Arrow
+          height={layout.header}
+          uri={HEADPHONES_URI}
+          label={text('Відкрити навушники', 'Open headphones')}
+        />
+      </FlexWidget>
+      <FlexWidget
+        style={{
+          width: 'match_parent',
+          height: layout.mode,
+          flexDirection: 'row',
+          justifyContent: 'center',
+          flexGap: layout.gap,
+        }}
+      >
+        {commands.map((target) => {
+          const active = mode === target;
+          const enabled = interactive && !active;
+          return (
+            <FlexWidget
+              key={target}
+              clickAction={enabled ? 'MODE' : undefined}
+              clickActionData={{...context, target}}
+              accessibilityLabel={
+                active
+                  ? `${modeLabels[target]} (${text('активний', 'active')})`
+                  : modeLabels[target]
+              }
+              style={{
+                width: layout.mode,
+                height: layout.mode,
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderRadius: 10,
+                backgroundColor: active ? '#86efac' : '#14532d',
+              }}
+            >
+              {layout.icon > 0 && (
+                <SvgWidget
+                  svg={modeGlyph(
+                    target,
+                    active ? '#052e16' : enabled ? '#dcfce7' : '#a7bfb0',
+                    layout.icon,
+                  )}
+                  style={{width: layout.icon, height: layout.icon}}
+                />
+              )}
+            </FlexWidget>
+          );
+        })}
+      </FlexWidget>
+      <FlexWidget
+        style={{
+          width: 'match_parent',
+          height: 0,
+          flex: 1,
+          justifyContent: 'center',
+        }}
+      >
+        {layout.spacer >= 20 && shortMessage && (
+          <TextWidget
+            text={shortMessage}
             maxLines={1}
             truncate="END"
             style={detail}
           />
-          {confirmation.secondaryLabel && (
+        )}
+      </FlexWidget>
+      <WidgetBatteryLevels
+        levels={batteries}
+        width={layout.inner}
+        height={layout.battery}
+      />
+      <FlexWidget
+        style={{
+          width: 'match_parent',
+          height: layout.hosts,
+          flexDirection: 'row',
+          alignItems: 'center',
+          flexGap: 4,
+        }}
+      >
+        <FlexWidget style={{width: 0, flex: 1}}>
+          {names !== '' && (
             <TextWidget
-              text={`${text('Від’єднати', 'Disconnect')}: ${confirmation.secondaryLabel}`}
+              text={names}
               maxLines={1}
               truncate="END"
               style={detail}
             />
           )}
-          <FlexWidget style={{flexDirection: 'row', flexGap: 8}}>
-            <TextWidget
-              text={text('Підтвердити', 'Confirm')}
-              clickAction="HOST_CONFIRM"
-              clickActionData={{token: confirmation.token}}
-              style={detail}
-            />
-            <TextWidget
-              text={text('Скасувати', 'Cancel')}
-              clickAction="HOST_CANCEL"
-              clickActionData={{token: confirmation.token}}
-              style={detail}
-            />
-          </FlexWidget>
         </FlexWidget>
-      ) : connected ? (
-        <FlexWidget style={{flexDirection: 'column'}}>
-          <TextWidget
-            text={`L ${battery(levels?.left)} · R ${battery(levels?.right)} · ${text('Кейс', 'Case')} ${battery(levels?.case)}`}
-            style={detail}
-          />
-          <TextWidget
-            text={
-              mode === 'anc'
-                ? text('Шумозаглушення', 'Noise cancellation')
-                : mode === 'normal'
-                  ? text('Звичайний', 'Normal')
-                  : mode === 'transparency'
-                    ? text('Прозорість', 'Transparency')
-                    : text('Режим невідомий', 'Mode unknown')
-            }
-            style={detail}
-          />
-          {phase === 'readOnlyObserved' && (
-            <FlexWidget style={{flexDirection: 'row', flexGap: 6}}>
-              {commands.map(([target, label]) => (
-                <TextWidget
-                  key={target}
-                  text={label}
-                  clickAction={
-                    interactive && !snapshot?.awaitingMode && mode !== target
-                      ? 'MODE'
-                      : undefined
-                  }
-                  clickActionData={{...context, target}}
-                  style={{
-                    ...detail,
-                    padding: 3,
-                    fontWeight: mode === target ? 'bold' : 'normal',
-                  }}
-                />
-              ))}
-              <TextWidget
-                text="↻"
-                accessibilityLabel={text('Оновити стан', 'Refresh state')}
-                clickAction={interactive ? 'REFRESH' : undefined}
-                clickActionData={context}
-                style={{...detail, padding: 3}}
-              />
-            </FlexWidget>
-          )}
-          {(notice || snapshot?.awaitingMode) && (
-            <TextWidget
-              text={notice ?? text('Очікуємо на режим', 'Waiting for mode')}
-              style={detail}
-            />
-          )}
-          <TextWidget
-            text={`Multipoint${
-              hosts?.length
-                ? ` (${hosts.length})`
-                : hosts
-                  ? text(': немає пристроїв', ': no devices')
-                  : text(': список невідомий', ': list unknown')
-            }`}
-            style={detail}
-          />
-          {rows.map((row) => (
-            <TextWidget
-              key={row.id}
-              text={row.label}
-              maxLines={1}
-              truncate="END"
-              clickAction={
-                interactive &&
-                snapshot?.multipoint.enabled?.value === true &&
-                !snapshot.awaitingMode &&
-                row.plan
-                  ? 'HOST'
-                  : undefined
-              }
-              clickActionData={{
-                ...context,
-                id: row.id,
-                connect: !!row.plan?.connect,
-                secondary: row.plan?.secondary?.id ?? '',
-              }}
-              style={{...detail, paddingVertical: 2}}
-            />
-          ))}
-          {hosts && hosts.length > visible && (
-            <TextWidget
-              clickAction="OPEN_APP"
-              text={text('Інші пристрої…', 'More devices…')}
-              style={detail}
-            />
-          )}
-        </FlexWidget>
-      ) : null}
+        <Arrow
+          height={layout.hosts}
+          uri={MULTIPOINT_URI}
+          label={`Multipoint: ${hostsLabel}`}
+        />
+      </FlexWidget>
+    </FlexWidget>
+  );
+}
+
+function Arrow({
+  height,
+  uri,
+  label,
+}: {
+  height: number;
+  uri: string;
+  label: string;
+}) {
+  const size = Math.max(1, Math.min(height, 18));
+  return (
+    <FlexWidget
+      style={{
+        width: 32,
+        height,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+      clickAction="OPEN_URI"
+      clickActionData={{uri}}
+      accessibilityLabel={label}
+    >
+      <ImageWidget
+        image={arrow}
+        imageWidth={size}
+        imageHeight={size}
+        style={{width: size, height: size}}
+      />
     </FlexWidget>
   );
 }
@@ -331,36 +374,41 @@ export const libertyWidgetTask: WidgetTaskHandler = async ({
   clickActionData,
   renderWidget,
 }) => {
-  if (widgetInfo.widgetName !== 'LibertyWidgetProvider') return;
-  const widgetId = widgetInfo.widgetId;
-  if (widgetAction === 'WIDGET_DELETED') {
-    confirmations.delete(widgetId);
+  if (
+    widgetInfo.widgetName !== 'LibertyWidgetProvider' ||
+    widgetAction === 'WIDGET_DELETED'
+  )
     return;
-  }
+  const clicked = widgetAction === 'WIDGET_CLICK';
+  const supportedClick =
+    clickAction === 'CONNECT_LAST' ||
+    clickAction === 'MODE' ||
+    clickAction === 'REFRESH';
   let snapshot: Snapshot | null = null;
-  let notice: string | undefined;
+  let notice: Notice | undefined;
   let remembered: CandidateId | undefined;
   try {
     const native = NativeModules.LibertyControl;
     snapshot = await native.getWidgetSnapshot();
+    async function readRemembered(current: Snapshot | null) {
+      if (
+        current?.channel.phase !== 'idle' ||
+        current.bluetooth.permission !== 'granted' ||
+        current.bluetooth.adapter !== 'on'
+      )
+        return undefined;
+      const last: RememberedSelection = await native.getRememberedSelection();
+      return current.ownerEpoch === last.ownerEpoch &&
+        current.generation === last.generation
+        ? (last.candidateId ?? undefined)
+        : undefined;
+    }
     if (snapshot?.channel.phase === 'idle') {
       // The widget may be the first entry point after a process restart.
       snapshot = await native.getSnapshot();
-      const last: RememberedSelection = await native.getRememberedSelection();
-      if (
-        snapshot?.channel.phase === 'idle' &&
-        snapshot.bluetooth.permission === 'granted' &&
-        snapshot.bluetooth.adapter === 'on' &&
-        snapshot.ownerEpoch === last.ownerEpoch &&
-        snapshot.generation === last.generation
-      )
-        remembered = last.candidateId ?? undefined;
+      remembered = await readRemembered(snapshot);
     }
-    if (
-      widgetAction === 'WIDGET_CLICK' &&
-      clickAction === 'CONNECT_LAST' &&
-      !commandRunning
-    ) {
+    if (clicked && clickAction === 'CONNECT_LAST' && !commandRunning) {
       commandRunning = true;
       try {
         if (
@@ -370,8 +418,10 @@ export const libertyWidgetTask: WidgetTaskHandler = async ({
           remembered === clickActionData?.id
         ) {
           const result = await native.connectReadOnly(remembered);
+          snapshot = await native.getWidgetSnapshot();
+          remembered = undefined;
           if (!result.ok) {
-            notice = text('Не вдалося підключити', 'Could not connect');
+            notice = 'connectFailed';
             if (
               [
                 'permissionDenied',
@@ -381,19 +431,25 @@ export const libertyWidgetTask: WidgetTaskHandler = async ({
                 'candidateNotFound',
               ].includes(result.error.code)
             ) {
-              remembered = undefined;
               await native.openControlApp();
+            } else {
+              remembered = await readRemembered(snapshot);
             }
           }
-        } else if (snapshot?.channel.phase === 'idle') {
+        } else if (
+          !snapshot ||
+          snapshot.channel.phase === 'idle' ||
+          snapshot.bluetooth.adapter !== 'on' ||
+          snapshot.bluetooth.permission !== 'granted'
+        ) {
           await native.openControlApp();
         }
-        snapshot = await native.getWidgetSnapshot();
       } finally {
         commandRunning = false;
       }
     }
     if (
+      (!clicked || supportedClick) &&
       snapshot?.channel.phase === 'readOnlyObserved' &&
       !snapshot.modeIoBusy &&
       !snapshot.multipoint.hosts
@@ -405,59 +461,9 @@ export const libertyWidgetTask: WidgetTaskHandler = async ({
         snapshot = await native.getWidgetSnapshot();
       }
     }
-    const pending = confirmations.get(widgetId);
     if (
-      pending &&
-      (pending.expires <= Date.now() ||
-        snapshot?.channel.phase !== 'readOnlyObserved' ||
-        snapshot.ownerEpoch !== pending.epoch ||
-        snapshot.generation !== pending.generation)
-    ) {
-      confirmations.delete(widgetId);
-    }
-    const candidate = confirmations.get(widgetId);
-    if (
-      widgetAction === 'WIDGET_CLICK' &&
-      candidate?.token === clickActionData?.token &&
-      candidate &&
-      (clickAction === 'HOST_CANCEL' || clickAction === 'HOST_CONFIRM')
-    ) {
-      confirmations.delete(widgetId);
-      if (
-        clickAction === 'HOST_CONFIRM' &&
-        !commandRunning &&
-        snapshot?.multipoint.hosts?.value.some(
-          (host) =>
-            host.id === candidate.id &&
-            !host.thisPhone &&
-            host.connected === !candidate.connect,
-        )
-      ) {
-        commandRunning = true;
-        try {
-          const confirmed = await native.setHostConnection(
-            candidate.epoch,
-            candidate.generation,
-            candidate.id,
-            candidate.connect,
-            candidate.secondary,
-          );
-          notice = confirmed
-            ? text(
-                'Зміну Multipoint підтверджено',
-                'Multipoint change confirmed',
-              )
-            : text(
-                'Зміну Multipoint не підтверджено',
-                'Multipoint change not confirmed',
-              );
-          snapshot = await native.getWidgetSnapshot();
-        } finally {
-          commandRunning = false;
-        }
-      }
-    } else if (
-      widgetAction === 'WIDGET_CLICK' &&
+      clicked &&
+      (clickAction === 'MODE' || clickAction === 'REFRESH') &&
       !commandRunning &&
       snapshot?.channel.phase === 'readOnlyObserved' &&
       snapshot.ownerEpoch === clickActionData?.epoch &&
@@ -468,7 +474,7 @@ export const libertyWidgetTask: WidgetTaskHandler = async ({
       try {
         if (
           clickAction === 'MODE' &&
-          commands.some(([mode]) => mode === clickActionData?.target)
+          commands.some((mode) => mode === clickActionData?.target)
         ) {
           const outcome = await native.tryAmbient(
             clickActionData?.target,
@@ -477,43 +483,13 @@ export const libertyWidgetTask: WidgetTaskHandler = async ({
           );
           if (outcome === 'stale') {
             await native.refreshAmbient(ownerEpoch, generation);
-            notice = text(
-              'Оновлюємо стан. Вибери режим ще раз.',
-              'Refreshing. Select the mode again.',
-            );
+            notice = 'retryMode';
           } else if (outcome !== 'sent' && outcome !== 'unchanged') {
-            notice = text('Режим не підтверджено', 'Mode not confirmed');
+            notice = 'modeFailed';
           }
         } else if (clickAction === 'REFRESH') {
           await native.refreshAmbient(ownerEpoch, generation);
           await native.refreshHosts(ownerEpoch, generation);
-        } else if (
-          clickAction === 'HOST' &&
-          snapshot.multipoint.enabled?.value === true
-        ) {
-          const hosts = snapshot.multipoint.hosts?.value ?? [];
-          const host = hosts.find((item) => item.id === clickActionData?.id);
-          const plan = host && planHostAction(hosts, host);
-          if (
-            host &&
-            plan &&
-            plan.connect === clickActionData?.connect &&
-            (plan.secondary?.id ?? '') === clickActionData?.secondary
-          ) {
-            confirmations.set(widgetId, {
-              token: ++nextToken,
-              epoch: ownerEpoch,
-              generation,
-              id: host.id,
-              connect: plan.connect,
-              label: host.label ?? text('Без назви', 'Unnamed'),
-              secondary: plan.secondary?.id ?? null,
-              secondaryLabel: plan.secondary
-                ? (plan.secondary.label ?? text('Без назви', 'Unnamed'))
-                : undefined,
-              expires: Date.now() + 20000,
-            });
-          }
         }
         snapshot = await native.getWidgetSnapshot();
       } finally {
@@ -524,14 +500,13 @@ export const libertyWidgetTask: WidgetTaskHandler = async ({
     // Never render stale information when the native module is unavailable.
     snapshot = null;
     remembered = undefined;
-    confirmations.delete(widgetId);
   }
   renderWidget(
     <LibertyWidget
       snapshot={snapshot}
+      width={widgetInfo.width}
       height={widgetInfo.height}
       notice={notice}
-      confirmation={confirmations.get(widgetId)}
       remembered={remembered}
     />,
   );

@@ -1,6 +1,7 @@
 package dev.boonya.libertycontrol.integration
 
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.Arguments
@@ -158,8 +159,10 @@ internal class LibertyControlModule(
 
     @ReactMethod fun openControlApp(promise: Promise) {
         try {
-            val launch = requireNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
-            context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            val launch = Intent(Intent.ACTION_VIEW, Uri.parse("libertycontrol://headphones"))
+                .setPackage(context.packageName)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(launch)
             promise.resolve(null)
         } catch (_: RuntimeException) {
             promise.reject("internal", "Liberty Control could not be opened.")
@@ -220,6 +223,7 @@ private fun BondedList.toWire() = map {
             pushMap(map {
                 putString("id", candidate.id.value)
                 putString("label", candidate.label)
+                candidate.displayAddress?.let { putString("displayAddress", it) }
             })
         }
     })
@@ -265,6 +269,7 @@ private fun Snapshot.toWire() = map {
     putMap("channel", map {
         putString("phase", channel.phase.wire)
         stringOrNull("candidateId", channel.candidateId?.value)
+        stringOrNull("deviceName", channel.deviceName)
         mapOrNull("error", channel.error?.toWire())
     })
     mapOrNull("profile", profile?.let {

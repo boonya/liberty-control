@@ -31,6 +31,7 @@ internal data class ChannelDto(
     val phase: Phase = Phase.IDLE,
     val candidateId: CandidateId? = null,
     val error: BridgeError? = null,
+    val deviceName: String? = null,
 )
 internal data class ProfileDto(val validatedAtMs: Long, val model: String = "A3957")
 internal data class Observed<T>(val value: T, val observedAtMs: Long)

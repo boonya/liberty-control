@@ -1,7 +1,11 @@
 // Wire DTOs shared with INT-01. IDs are opaque and scoped to an owner epoch.
 export type CandidateId = string & {readonly __candidateId: unique symbol};
 export type HostId = string & {readonly __hostId: unique symbol};
-export type Candidate = {id: CandidateId; label: string};
+export type Candidate = {
+  id: CandidateId;
+  label: string;
+  displayAddress?: string;
+};
 export type Permission = 'unknown' | 'granted' | 'denied' | 'blocked';
 export type Adapter = 'unknown' | 'unavailable' | 'off' | 'on';
 export type Phase =
@@ -97,6 +101,7 @@ export type Snapshot = {
   channel: {
     phase: Phase;
     candidateId: CandidateId | null;
+    deviceName?: string | null;
     error: BridgeError | null;
   };
   profile: {model: 'A3957'; validatedAtMs: number} | null;

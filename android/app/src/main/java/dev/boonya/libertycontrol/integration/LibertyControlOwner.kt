@@ -318,9 +318,9 @@ internal class LibertyControlOwner(
         val work = begin(op, reply, deadlines.openMs)
         fun resolveCandidate() {
             if (!current(work)) return
-            worker(access, { devices.resolve(id).nativeKey }) { result ->
+            worker(access, { devices.resolve(id).let { it.nativeKey to BondedDevices.displayName(it) } }) { result ->
                 if (!currentBeforeDeadline(work)) return@worker
-                result.fold({ key -> open(work, id, key) }, { reject(work, failureCode(it)) })
+                result.fold({ (key, name) -> open(work, id, key, name) }, { reject(work, failureCode(it)) })
             }
         }
         if (previous != null) {
@@ -500,12 +500,12 @@ internal class LibertyControlOwner(
     fun markThisPhone(epoch: String, generation: Double, id: HostId, reply: (Boolean) -> Unit) =
         reducer.execute {
             val active = session
-            if (active == null || !active.readOnly || active.modeIoBusy ||
+            if (active == null || !active.readOnly || active.modeIoBusy || active.waitingForMode != null ||
                 epoch != state.ownerEpoch || generation != active.generation.toDouble() ||
-                state.channel.phase != Phase.READ_ONLY_OBSERVED || accessError() != null
+                pending != null || state.channel.phase != Phase.READ_ONLY_OBSERVED || accessError() != null
             ) { reply(false); return@execute }
             val peer = active.listedHosts[id]
-            if (peer == null || !peer.connected || active.phoneTag != null || peer.address.size != 6 ||
+            if (peer == null || !active.fullHostsSafe || !peer.connected || isThisPhone(active, peer) || peer.address.size != 6 ||
                 peer.address.all { it.toInt() == 0 }
             ) { reply(false); return@execute }
             val tag = phoneTag(active.nativeKey, peer.address)
@@ -533,7 +533,7 @@ internal class LibertyControlOwner(
             HostDto(id, device.name, device.connected, isThisPhone(active, device))
         }
 
-    /** One transaction shared by both surfaces. Never retry a write or evict an unconfirmed peer. */
+    /** Never retry a write or evict an unconfirmed peer. */
     fun setHostConnection(
         epoch: String, generation: Double, id: HostId, connect: Boolean,
         expectedSecondary: HostId?, reply: (Boolean) -> Unit,
@@ -549,8 +549,7 @@ internal class LibertyControlOwner(
             System.nanoTime() < deadline
         fun safeHosts(): Map<HostId, A3957Host>? = active.listedHosts.takeIf { hosts ->
             live() && active.fullHostsSafe && state.multipoint.enabled?.value == true &&
-                hosts.values.count { it.connected } in 1..2 &&
-                hosts.values.count { it.connected && isThisPhone(active, it) } == 1
+                hosts.values.count { it.connected } in 1..2
         }
         active.modeIoBusy = true
         publish(state)
@@ -598,8 +597,13 @@ internal class LibertyControlOwner(
             fun eligible(hosts: Map<HostId, A3957Host>): Boolean {
                 val target = hosts[id] ?: return false
                 if (isThisPhone(active, target) || target.connected == connect) return false
-                val secondary = hosts.entries.singleOrNull { it.value.connected && !isThisPhone(active, it.value) }?.key
-                return if (connect) secondary == expectedSecondary else expectedSecondary == null && secondary == id
+                val online = hosts.entries.filter { it.value.connected }
+                if (!connect) return expectedSecondary == null && online.size == 2
+                if (online.size == 1) return expectedSecondary == null
+                // When both slots are occupied, only auto-swap if the protected phone stays online.
+                return online.size == 2 && expectedSecondary != null &&
+                    online.any { isThisPhone(active, it.value) } &&
+                    online.singleOrNull { !isThisPhone(active, it.value) }?.key == expectedSecondary
             }
             val beforeAction = if (connect && expectedSecondary != null) {
                 if (!write(initial, expectedSecondary, false, ::eligible)) return@transaction false
@@ -607,8 +611,10 @@ internal class LibertyControlOwner(
             } else initial
             val sent = if (connect) {
                 write(beforeAction, id, true) { hosts ->
-                    hosts.values.count { it.connected } == 1 &&
-                        (expectedSecondary == null || hosts[expectedSecondary]?.connected == false)
+                    val confirmedVacancy = expectedSecondary == null ||
+                        (hosts[expectedSecondary]?.connected == false &&
+                            hosts.values.any { it.connected && isThisPhone(active, it) })
+                    hosts.values.count { it.connected } == 1 && confirmedVacancy
                 }
             } else write(beforeAction, id, false, ::eligible)
             if (!sent) return@transaction false
@@ -686,7 +692,7 @@ internal class LibertyControlOwner(
         }
     }
 
-    private fun open(work: Work, id: CandidateId, key: String) {
+    private fun open(work: Work, id: CandidateId, key: String, name: String?) {
         try {
             val readOnly = work.operation == Operation.CONNECT_READ_ONLY
             // Only the explicit experiment may use the candidate endpoint; share
@@ -699,7 +705,7 @@ internal class LibertyControlOwner(
             worker(io, { channel.open() }) { result ->
                 if (!currentBeforeDeadline(work, active)) return@worker
                 result.fold({
-                    publish(state.copy(channel = ChannelDto(Phase.VALIDATING, id)))
+                    publish(state.copy(channel = ChannelDto(Phase.VALIDATING, id, deviceName = name)))
                     if (readOnly) observeLive(work, active)
                     else {
                         arm(work, deadlines.validationMs)
@@ -754,13 +760,13 @@ internal class LibertyControlOwner(
                         )
                     }
                     releaseModeGate(active, next.ambient?.value)
-                    publish(next)
                     if (first) {
                         active.phoneTag = runCatching { selection.loadPhoneTag(active.nativeKey) }.getOrNull()
                         remembered = active.id
                         access.execute { runCatching { selection.save(active.nativeKey) } }
-                        finish(work, ResultDto.Ok(state))
                     }
+                    publish(next)
+                    if (first) finish(work, ResultDto.Ok(state))
                     true
                 }.get()
             }
@@ -788,11 +794,11 @@ internal class LibertyControlOwner(
                 // Recheck the latest system context before accepting even structurally valid data.
                 monitor {
                     if (currentBeforeDeadline(work, active)) {
-                        publish(observed(active.id, observations))
                         if (work.operation == Operation.CONNECT) {
                             remembered = active.id
                             access.execute { runCatching { selection.save(active.nativeKey) } }
                         }
+                        publish(observed(active.id, observations))
                         finish(work, ResultDto.Ok(state))
                     }
                 }
@@ -803,7 +809,10 @@ internal class LibertyControlOwner(
     private fun observed(id: CandidateId, status: A3957Status, readOnly: Boolean = false): Snapshot {
         val now = utcMillis()
         return state.copy(
-            channel = ChannelDto(if (readOnly) Phase.READ_ONLY_OBSERVED else Phase.READY, id),
+            channel = ChannelDto(
+                if (readOnly) Phase.READ_ONLY_OBSERVED else Phase.READY, id,
+                deviceName = state.channel.deviceName.takeIf { state.channel.candidateId == id },
+            ),
             profile = if (readOnly) null else ProfileDto(now),
             battery = status.battery?.let {
                 Observed(BatteryDto(

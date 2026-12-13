@@ -32,6 +32,7 @@ internal object Int01Tests {
         experimentalStateReadTimeout()
         liveReadOnlyObservesAndClears()
         confirmedMultipointSwap()
+        unpinnedMultipointAndTransfer()
         liveModeComparisonIsOptInAndSessionBound()
         ambientTrialCanContinueAfterObservation()
         liveModeUpdatesRequireIdentityAndPreserveUnrelatedObservations()
@@ -192,6 +193,7 @@ internal object Int01Tests {
         socket.reads.add(update.copyOfRange(31, update.size))
         val first = ok(result.await())
         check(first.channel.phase == Phase.READ_ONLY_OBSERVED && first.profile == null)
+        check(first.channel.deviceName == null) // The default fake name is its MAC address.
         check(first.battery?.value?.left == BatteryReadingDto.Steps(3, 9))
         val second = advanced.await()
         check(second.revision > first.revision && second.generation == first.generation)
@@ -202,7 +204,10 @@ internal object Int01Tests {
         failure("busy", waitFor<ResultDto<Unit>> { owner.probeRfcomm(Any(), "live", id, it) })
         store.saved.waitDone()
         check(socket.writes.isEmpty() && store.value == key)
-        check(ok(waitFor(owner::list)).history == listOf(id))
+        val directory = ok(waitFor(owner::list))
+        val row = directory.candidates.single()
+        check(directory.history == listOf(id) && row.id == id)
+        check(row.displayAddress == key && id.value != key && !row.toString().contains(key))
         bt.enabled = false
         owner.systemChanged(adapterTurningOff = true)
         socket.closed.waitDone()
@@ -210,6 +215,14 @@ internal object Int01Tests {
         val retired = snapshot(owner)
         check(retired.generation > first.generation && retired.channel.phase == Phase.IDLE)
         check(retired.battery == null && retired.ambient == null && retired.multipoint == MultipointDto())
+        bt.enabled = true
+        bt.bonded = false
+        val unbonded = ok(waitFor(owner::list))
+        check(unbonded.candidates.isEmpty() && unbonded.history.isEmpty())
+        bt.bonded = true
+        val rebonded = ok(waitFor(owner::list))
+        check(rebonded.history == listOf(rebonded.candidates.single().id))
+        check(rebonded.candidates.single().displayAddress == key)
         detach()
     }
 
@@ -419,7 +432,7 @@ internal object Int01Tests {
             val secondary = hosts.single { it.label == "Desktop" }.id
             val target = hosts.single { it.label == "Laptop" }.id
             check(waitFor<Boolean> { owner.markThisPhone(connected.ownerEpoch, connected.generation.toDouble(), phone, it) })
-            check(!waitFor<Boolean> { owner.markThisPhone(connected.ownerEpoch, connected.generation.toDouble(), secondary, it) })
+            check(!waitFor<Boolean> { owner.markThisPhone(connected.ownerEpoch, connected.generation.toDouble(), phone, it) })
             val switching = start<Boolean> {
                 owner.setHostConnection(connected.ownerEpoch, connected.generation.toDouble(), target, true, secondary, it)
             }
@@ -452,6 +465,89 @@ internal object Int01Tests {
             }
             ok(waitFor(owner::disconnect))
         }
+    }
+
+    private fun unpinnedMultipointAndTransfer() {
+        val bt = Peer().apply { expectedUuid = diagnosticUuid }
+        val store = MemoryStore()
+        val owner = LibertyControlOwner(BondedDevices(bt), store, null)
+        val earbud = candidate(owner)
+        fun connect(): Pair<Snapshot, Socket> {
+            val connecting = start<ResultDto<Snapshot>> { owner.connectReadOnly(earbud, it) }
+            val socket = bt.nextSocket()
+            socket.nextWrite()
+            socket.reads.add(response(multipoint = 1))
+            val connected = ok(connecting.await())
+            return connected to socket
+        }
+        fun initialHosts(socket: Socket, bits: IntArray): List<HostDto> {
+            val next = CompletableFuture<List<HostDto>>()
+            val detach = owner.observe { it.multipoint.hosts?.value?.let(next::complete) }
+            socket.reads.add(hostsFrame(bits))
+            return next.await().also { detach() }
+        }
+        val (connected, socket) = connect()
+        val phoneOnly = intArrayOf(1, 0, 0)
+        val phoneAndDesktop = intArrayOf(1, 1, 0)
+        val hosts = initialHosts(socket, phoneOnly)
+        val phone = hosts.single { it.label == "Phone" }.id
+        val desktop = hosts.single { it.label == "Desktop" }.id
+        val laptop = hosts.single { it.label == "Laptop" }.id
+        fun mark(id: HostId) = waitFor<Boolean> {
+            owner.markThisPhone(connected.ownerEpoch, connected.generation.toDouble(), id, it)
+        }
+        fun command(id: HostId, turnOn: Boolean, secondary: HostId? = null, generation: Double = connected.generation.toDouble()) =
+            start<Boolean> { owner.setHostConnection(connected.ownerEpoch, generation, id, turnOn, secondary, it) }
+        fun observeForCommand(bits: IntArray) {
+            socket.nextWrite()
+            check(socket.lastWrite!![5].toInt() == 0x0b)
+            socket.reads.add(hostsFrame(bits))
+        }
+        fun expectWrite(opcode: Int, addressPrefix: Int) {
+            check(socket.writes.poll(5, TimeUnit.SECONDS) == 16)
+            check(socket.lastWrite!![6].toInt() and 255 == opcode && socket.lastWrite!![9].toInt() == addressPrefix)
+        }
+
+        check(!command(desktop, true, generation = connected.generation.toDouble() - 1).await() && socket.writes.isEmpty())
+        val last = command(phone, false)
+        observeForCommand(phoneOnly)
+        check(!last.await() && socket.writes.isEmpty())
+        val added = command(desktop, true)
+        observeForCommand(phoneOnly)
+        expectWrite(0x82, 2)
+        observeForCommand(phoneAndDesktop)
+        check(added.await())
+        val guessedSwap = command(laptop, true, desktop)
+        observeForCommand(phoneAndDesktop)
+        check(!guessedSwap.await() && socket.writes.isEmpty())
+        val manualDisconnect = command(desktop, false)
+        observeForCommand(phoneAndDesktop)
+        expectWrite(0x81, 2)
+        observeForCommand(phoneOnly)
+        check(manualDisconnect.await())
+        check(mark(phone))
+        check(!mark(desktop)) // It is known but not connected.
+        val protectedDisconnect = command(phone, false)
+        observeForCommand(phoneOnly)
+        check(!protectedDisconnect.await() && socket.writes.isEmpty())
+        val addForTransfer = command(desktop, true)
+        observeForCommand(phoneOnly)
+        expectWrite(0x82, 2)
+        observeForCommand(phoneAndDesktop)
+        check(addForTransfer.await())
+        val protectedWhileFull = command(phone, false)
+        observeForCommand(phoneAndDesktop)
+        check(!protectedWhileFull.await() && socket.writes.isEmpty())
+        store.rejectPhoneTagWrites = true
+        check(!mark(desktop))
+        check(snapshot(owner).multipoint.hosts!!.value.single { it.thisPhone }.id == phone)
+        store.rejectPhoneTagWrites = false
+        check(mark(desktop))
+        check(snapshot(owner).multipoint.hosts!!.value.single { it.thisPhone }.id == desktop)
+        ok(waitFor(owner::disconnect))
+        val (_, reconnectedSocket) = connect()
+        check(initialHosts(reconnectedSocket, phoneAndDesktop).single { it.thisPhone }.label == "Desktop")
+        ok(waitFor(owner::disconnect))
     }
 
     private fun hostsFrame(connected: IntArray, count: Int = 1): ByteArray {
@@ -536,23 +632,26 @@ internal object Int01Tests {
     }
 
     private fun switchClosesBeforeOpening() {
-        val bt = Peer().apply { second = true }
+        val bt = Peer().apply { second = true; named = true }
         val owner = LibertyControlOwner(BondedDevices(bt), MemoryStore(), profile)
         val candidates = ok(waitFor(owner::list)).candidates
         val old = start<ResultDto<Snapshot>> { owner.connect(candidates[0].id, it) }
         val first = bt.nextSocket()
         first.nextWrite()
+        check(snapshot(owner).channel.deviceName == "Daily earbuds")
         val next = start<ResultDto<Snapshot>> { owner.connect(candidates[1].id, it) }
         failure("cancelled", old.await())
         val second = bt.nextSocket()
         check(first.closed.count == 0L)
         second.nextWrite()
         second.reads.add(response())
-        check(ok(next.await()).channel.candidateId == candidates[1].id)
+        val replacement = ok(next.await()).channel
+        check(replacement.candidateId == candidates[1].id && replacement.deviceName == "Travel earbuds")
+        check(ok(waitFor(owner::list)).candidates[1].label == replacement.deviceName)
         owner.systemChanged(adapterTurningOff = true)
         val after = snapshot(owner)
         second.closed.waitDone()
-        check(after.channel.phase == Phase.IDLE && after.profile == null)
+        check(after.channel.phase == Phase.IDLE && after.profile == null && after.channel.deviceName == null)
     }
 
     private fun openTimeoutClosesAndUnblocks() {
@@ -625,8 +724,10 @@ internal object Int01Tests {
         @Volatile var value: String? = null
         val saved = CountDownLatch(1)
         @Volatile private var phoneTag: String? = null
+        @Volatile var rejectPhoneTagWrites = false
         override fun loadPhoneTag(nativeKey: String) = phoneTag
         override fun savePhoneTag(nativeKey: String, tag: String): Boolean {
+            if (rejectPhoneTagWrites) return false
             phoneTag = tag
             return true
         }
@@ -639,6 +740,7 @@ internal object Int01Tests {
         @Volatile var enabled = true
         @Volatile var bonded = true
         @Volatile var second = false
+        var named = false
         var expectedUuid = profile.serviceUuid
         var transportOnly = false
         @Volatile var blockOpen = false
@@ -659,7 +761,7 @@ internal object Int01Tests {
         }
         private fun device(key: String) = object : BondedDevice {
             override val nativeKey = key
-            override val label = key
+            override val label = if (!named) key else if (key == Int01Tests.key) "  Daily earbuds  " else " Travel earbuds "
             override fun createSecureRfcommSocket(serviceUuid: UUID): RfcommSocket {
                 check(serviceUuid == expectedUuid)
                 check(socketCount.incrementAndGet() == 1)

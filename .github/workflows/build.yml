@@ -40,6 +40,9 @@ jobs:
             'ndk;27.1.12297006' 'cmake;3.22.1'
 
       - run: npm ci
+      - name: Run Android JVM tests
+        working-directory: android
+        run: ./gradlew --no-daemon --max-workers=2 :app:testDebugUnitTest
       - name: Build signed, Metro-free test APK
         working-directory: android
         env:
