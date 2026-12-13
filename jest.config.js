@@ -3,7 +3,7 @@ module.exports = {
   moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/src/$1',
   },
-  roots: ['<rootDir>/src'],
+  roots: ['<rootDir>/src', '<rootDir>/tests'],
   haste: {
     defaultPlatform: 'android',
     platforms: ['android', 'ios', 'native'],
