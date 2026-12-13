@@ -904,7 +904,10 @@ function Screens({port}: {port?: LibertyControlUiPort}) {
   if (screen === 'multipoint') {
     return (
       <SafeAreaView style={styles.safeArea}>
-        <ScrollView key="multipoint" contentContainerStyle={styles.content}>
+        <ScrollView
+          key="multipoint"
+          contentContainerStyle={styles.multipointContent}
+        >
           <MultipointScreen
             snapshot={snapshot}
             available={readOnly}
@@ -1082,6 +1085,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 24,
     gap: 16,
+  },
+  multipointContent: {
+    padding: 24,
   },
   title: {
     color: '#0f172a',

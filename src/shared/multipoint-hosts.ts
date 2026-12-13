@@ -21,14 +21,17 @@ export function planHostAction(hosts: readonly Host[], target: Host) {
     target.thisPhone ||
     target.connected === undefined ||
     hosts.some((host) => host.connected === undefined) ||
-    active.length > 2 ||
-    active.filter((host) => host.thisPhone).length !== 1
+    new Set(hosts.map((host) => host.id)).size !== hosts.length ||
+    hosts.filter((host) => host.thisPhone).length > 1 ||
+    active.length < 1 ||
+    active.length > 2
   ) {
     return null;
   }
-  const connect = !target.connected;
-  const secondary = connect
-    ? active.find((host) => !host.thisPhone)
-    : undefined;
-  return {connect, secondary};
+  if (target.connected) {
+    return active.length === 2 ? {connect: false, secondary: undefined} : null;
+  }
+  if (active.length === 1) return {connect: true, secondary: undefined};
+  if (!active.some((host) => host.thisPhone)) return null;
+  return {connect: true, secondary: active.find((host) => !host.thisPhone)};
 }

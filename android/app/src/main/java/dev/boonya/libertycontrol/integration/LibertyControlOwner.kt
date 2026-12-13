@@ -500,12 +500,12 @@ internal class LibertyControlOwner(
     fun markThisPhone(epoch: String, generation: Double, id: HostId, reply: (Boolean) -> Unit) =
         reducer.execute {
             val active = session
-            if (active == null || !active.readOnly || active.modeIoBusy ||
+            if (active == null || !active.readOnly || active.modeIoBusy || active.waitingForMode != null ||
                 epoch != state.ownerEpoch || generation != active.generation.toDouble() ||
-                state.channel.phase != Phase.READ_ONLY_OBSERVED || accessError() != null
+                pending != null || state.channel.phase != Phase.READ_ONLY_OBSERVED || accessError() != null
             ) { reply(false); return@execute }
             val peer = active.listedHosts[id]
-            if (peer == null || !peer.connected || active.phoneTag != null || peer.address.size != 6 ||
+            if (peer == null || !active.fullHostsSafe || !peer.connected || isThisPhone(active, peer) || peer.address.size != 6 ||
                 peer.address.all { it.toInt() == 0 }
             ) { reply(false); return@execute }
             val tag = phoneTag(active.nativeKey, peer.address)
@@ -533,7 +533,7 @@ internal class LibertyControlOwner(
             HostDto(id, device.name, device.connected, isThisPhone(active, device))
         }
 
-    /** One transaction shared by both surfaces. Never retry a write or evict an unconfirmed peer. */
+    /** Never retry a write or evict an unconfirmed peer. */
     fun setHostConnection(
         epoch: String, generation: Double, id: HostId, connect: Boolean,
         expectedSecondary: HostId?, reply: (Boolean) -> Unit,
@@ -549,8 +549,7 @@ internal class LibertyControlOwner(
             System.nanoTime() < deadline
         fun safeHosts(): Map<HostId, A3957Host>? = active.listedHosts.takeIf { hosts ->
             live() && active.fullHostsSafe && state.multipoint.enabled?.value == true &&
-                hosts.values.count { it.connected } in 1..2 &&
-                hosts.values.count { it.connected && isThisPhone(active, it) } == 1
+                hosts.values.count { it.connected } in 1..2
         }
         active.modeIoBusy = true
         publish(state)
@@ -598,8 +597,13 @@ internal class LibertyControlOwner(
             fun eligible(hosts: Map<HostId, A3957Host>): Boolean {
                 val target = hosts[id] ?: return false
                 if (isThisPhone(active, target) || target.connected == connect) return false
-                val secondary = hosts.entries.singleOrNull { it.value.connected && !isThisPhone(active, it.value) }?.key
-                return if (connect) secondary == expectedSecondary else expectedSecondary == null && secondary == id
+                val online = hosts.entries.filter { it.value.connected }
+                if (!connect) return expectedSecondary == null && online.size == 2
+                if (online.size == 1) return expectedSecondary == null
+                // When both slots are occupied, only auto-swap if the protected phone stays online.
+                return online.size == 2 && expectedSecondary != null &&
+                    online.any { isThisPhone(active, it.value) } &&
+                    online.singleOrNull { !isThisPhone(active, it.value) }?.key == expectedSecondary
             }
             val beforeAction = if (connect && expectedSecondary != null) {
                 if (!write(initial, expectedSecondary, false, ::eligible)) return@transaction false
@@ -607,8 +611,10 @@ internal class LibertyControlOwner(
             } else initial
             val sent = if (connect) {
                 write(beforeAction, id, true) { hosts ->
-                    hosts.values.count { it.connected } == 1 &&
-                        (expectedSecondary == null || hosts[expectedSecondary]?.connected == false)
+                    val confirmedVacancy = expectedSecondary == null ||
+                        (hosts[expectedSecondary]?.connected == false &&
+                            hosts.values.any { it.connected && isThisPhone(active, it) })
+                    hosts.values.count { it.connected } == 1 && confirmedVacancy
                 }
             } else write(beforeAction, id, false, ::eligible)
             if (!sent) return@transaction false

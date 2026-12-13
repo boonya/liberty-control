@@ -808,16 +808,25 @@ test('app Multipoint lists the marked phone first and confirms the specific seco
   );
   await act(async () => press('Multipoint'));
   expect(
-    screen.getAllByText(/: (не )?підключено$/).map((row) => row.props.children),
-  ).toEqual([
-    'Zulu phone · Цей телефон: підключено',
-    'Apple laptop: не підключено',
-    'Bee desktop: підключено',
-  ]);
-  press('Перемкнути на: Apple laptop');
+    screen
+      .getAllByText(/^(Zulu phone|Apple laptop|Bee desktop)$/)
+      .map((row) => row.props.children),
+  ).toEqual(['Zulu phone', 'Apple laptop', 'Bee desktop']);
+  expect(screen.queryByRole('switch', {name: 'Zulu phone'})).toBeNull();
+  press('Цей телефон');
+  expect(alert.mock.lastCall?.[1]).toContain('захищено');
+  const toggle = screen.getByRole('switch', {
+    name: 'Apple laptop',
+    checked: false,
+    disabled: false,
+  });
+  fireEvent.press(toggle);
   expect(setHostConnection).not.toHaveBeenCalled();
-  expect(alert.mock.calls[0][1]).toContain('Bee desktop');
-  await act(async () => alert.mock.calls[0][2]?.[1].onPress?.());
+  expect(alert.mock.lastCall?.[1]).toContain('Bee desktop');
+  await act(async () => alert.mock.lastCall?.[2]?.[0].onPress?.());
+  expect(setHostConnection).not.toHaveBeenCalled();
+  fireEvent.press(toggle);
+  await act(async () => alert.mock.lastCall?.[2]?.[1].onPress?.());
   expect(setHostConnection).toHaveBeenCalledTimes(1);
   expect(setHostConnection).toHaveBeenCalledWith(
     live.ownerEpoch,
@@ -826,8 +835,129 @@ test('app Multipoint lists the marked phone first and confirms the specific seco
     true,
     secondary.id,
   );
+  expect(
+    screen.getByRole('switch', {name: 'Apple laptop', checked: false}),
+  ).toBeTruthy();
+  await act(async () =>
+    fake.emit({
+      ...live,
+      revision: 2,
+      multipoint: {
+        ...live.multipoint,
+        hosts: {
+          observedAtMs: 2,
+          value: [
+            phone,
+            {...secondary, connected: false},
+            {...target, connected: true},
+          ],
+        },
+      },
+    }),
+  );
+  expect(
+    screen.getByRole('switch', {name: 'Apple laptop', checked: true}),
+  ).toBeTruthy();
   press('Назад');
-  expect(screen.queryByText('Apple laptop: не підключено')).toBeNull();
+  expect(screen.queryByText('Apple laptop')).toBeNull();
+});
+
+test('Multipoint explains unprotected capacity and lets a connected row take over the pin', async () => {
+  const phone = {id: 'p' as HostId, label: 'Zulu phone', connected: true};
+  const desktop = {id: 'd' as HostId, label: 'Desktop', connected: true};
+  const laptop = {id: 'l' as HostId, label: 'Laptop', connected: false};
+  const unknown = {id: 'u' as HostId, label: 'Unknown'};
+  const live: Snapshot = {
+    ...initial,
+    revision: 1,
+    generation: 1,
+    channel: {
+      phase: 'readOnlyObserved',
+      candidateId: candidate.id,
+      error: null,
+    },
+    multipoint: {
+      capability: 'supported',
+      enabled: {value: true, observedAtMs: 1},
+      hostsCapability: 'supported',
+      hosts: {value: [phone, desktop, laptop], observedAtMs: 1},
+    },
+  };
+  const fake = fakePort(live);
+  const markThisPhone = jest.fn(async () => true);
+  const setHostConnection = jest.fn(async () => true);
+  const refreshHosts = jest.fn(async () => true);
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const publish = async (
+    revision: number,
+    value: NonNullable<Snapshot['multipoint']['hosts']>['value'],
+  ) =>
+    act(async () =>
+      fake.emit({
+        ...live,
+        revision,
+        multipoint: {
+          ...live.multipoint,
+          hosts: {value, observedAtMs: revision},
+        },
+      }),
+    );
+  render(
+    <App
+      port={{
+        ...fake.port,
+        bridge: {
+          ...fake.port.bridge,
+          refreshHosts,
+          markThisPhone,
+          setHostConnection,
+        },
+      }}
+    />,
+  );
+  await act(async () => press('Multipoint'));
+  expect(screen.getByText(/спочатку від’єднайте/)).toBeTruthy();
+  expect(
+    screen.getByRole('switch', {name: 'Laptop', disabled: true}),
+  ).toBeTruthy();
+  fireEvent.press(
+    screen.getByRole('switch', {
+      name: 'Desktop',
+      checked: true,
+      disabled: false,
+    }),
+  );
+  await publish(2, [phone, {...desktop, connected: false}, laptop]);
+  await act(async () => alert.mock.lastCall?.[2]?.[1].onPress?.());
+  expect(setHostConnection).not.toHaveBeenCalled();
+  expect(
+    screen.getByRole('switch', {name: 'Zulu phone', disabled: true}),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole('switch', {name: 'Laptop', disabled: false}),
+  ).toBeTruthy();
+  await publish(3, [{...phone, thisPhone: true}, desktop, laptop]);
+  fireEvent(screen.getByText('Desktop'), 'longPress');
+  expect(alert.mock.lastCall?.[1]).toContain(
+    'Попередня позначка буде замінена',
+  );
+  await act(async () => alert.mock.lastCall?.[2]?.[0].onPress?.());
+  expect(markThisPhone).not.toHaveBeenCalled();
+  fireEvent(screen.getByText('Desktop'), 'longPress');
+  await act(async () => alert.mock.lastCall?.[2]?.[1].onPress?.());
+  expect(markThisPhone).toHaveBeenCalledWith(
+    live.ownerEpoch,
+    live.generation,
+    desktop.id,
+  );
+  await publish(4, [phone, {...desktop, thisPhone: true}, laptop, unknown]);
+  expect(screen.queryByRole('switch', {name: 'Desktop'})).toBeNull();
+  expect(
+    screen.getByRole('switch', {
+      name: 'Unknown: стан невідомий',
+      disabled: true,
+    }),
+  ).toBeTruthy();
 });
 
 test('cold widget link opens Multipoint and the screen recovers with a fresh session', async () => {
@@ -866,12 +996,12 @@ test('cold widget link opens Multipoint and the screen recovers with a fresh ses
     },
   };
   await act(async () => fake.emit(connected));
-  expect(screen.getByText('PC: підключено')).toBeTruthy();
+  expect(screen.getByText('PC')).toBeTruthy();
   expect(refreshHosts).toHaveBeenCalledWith(initial.ownerEpoch, 1);
   expect(setHostConnection).not.toHaveBeenCalled();
   await act(async () => fake.emit({...initial, revision: 2, generation: 2}));
   expect(screen.getByRole('header', {name: 'Multipoint'})).toBeTruthy();
-  expect(screen.queryByText('PC: підключено')).toBeNull();
+  expect(screen.queryByText('PC')).toBeNull();
   expect(screen.getByText(/Керування Multipoint недоступне/)).toBeTruthy();
 });
 
