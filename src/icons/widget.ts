@@ -1,6 +1,6 @@
 import type {AmbientMode} from '@/shared/liberty-control-bridge';
 
-// Mode and case artwork: OpenSCQ30 PR #5. Bud paths: the Lucide launcher icon.
+// Mode and case artwork: OpenSCQ30 PR #5.
 // See docs/widget-artwork.md for the notices for both sources.
 const modePaths: Record<AmbientMode, readonly string[]> = {
   anc: ['M2,14h3l3,-4 3,8', 'M13,12l3,-7 3,14 2,-5h5', 'M5,23L24,4'],
@@ -15,33 +15,11 @@ const modePaths: Record<AmbientMode, readonly string[]> = {
   ],
 };
 
-export function modeGlyph(mode: AmbientMode, color: string) {
+export function modeGlyph(mode: AmbientMode, color: string, size = 32) {
   const paths = modePaths[mode].map((path) => `<path d="${path}"/>`).join('');
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 28 28"><g fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths}</g></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 28 28"><g fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths}</g></svg>`;
 }
 
-const batteryPaths = {
-  left: 'M6 3a4 4 0 0 1 4 4v12a2 2 0 0 1-4 0v-8a5 5 0 0 1-3.75-1.693A1 1 0 0 1 2 8.646V5.354a1 1 0 0 1 .25-.661A5 5 0 0 1 6 3',
-  right:
-    'M18 3a4 4 0 0 0-4 4v12a2 2 0 0 0 4 0v-8a5 5 0 0 0 3.75-1.693 1 1 0 0 0 .25-.661V5.354a1 1 0 0 0-.25-.661A5 5 0 0 0 18 3',
-  case: 'M14,4 H36 Q46,4 46,14 V25 Q46,35 36,35 H14 Q4,35 4,25 V14 Q4,4 14,4 Z',
-} as const;
-export type BatteryKind = keyof typeof batteryPaths;
-
-export function batteryGlyph(kind: BatteryKind, fraction: number | null) {
-  const isCase = kind === 'case';
-  const viewBox = isCase ? '0 0 50 38' : '0 0 24 24';
-  const translation = kind === 'left' ? 6 : kind === 'right' ? -6 : 0;
-  const top = isCase ? 4 : 3;
-  const bottom = isCase ? 35 : 21;
-  const fillHeight = (bottom - top) * (fraction ?? 0);
-  const path = `<path d="${batteryPaths[kind]}"/>`;
-  const fill =
-    fillHeight > 0
-      ? `<defs><clipPath id="level" clipPathUnits="userSpaceOnUse"><rect x="0" y="${bottom - fillHeight}" width="${isCase ? 50 : 24}" height="${fillHeight}"/></clipPath></defs><g fill="#4ade80" clip-path="url(#level)">${path}</g>`
-      : '';
-  const dash =
-    fraction === null ? ` stroke-dasharray="${isCase ? '3 3' : '2 2'}"` : '';
-  const detail = isCase ? '<path d="M4 14H46 M23 24H27"/>' : '';
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="${viewBox}"><g transform="translate(${translation} 0)">${fill}<g fill="none" stroke="#dcfce7" stroke-width="${isCase ? 2.6 : 1.6}" stroke-linecap="round" stroke-linejoin="round"${dash}>${path}</g><g fill="none" stroke="#dcfce7" stroke-width="2.6" stroke-linecap="round">${detail}</g></g></svg>`;
+export function caseGlyph(size: number, color: string) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 50 38"><g fill="none" stroke="${color}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14,4 H36 Q46,4 46,14 V25 Q46,35 36,35 H14 Q4,35 4,25 V14 Q4,4 14,4 Z"/><path d="M4 14H46 M23 24H27"/></g></svg>`;
 }

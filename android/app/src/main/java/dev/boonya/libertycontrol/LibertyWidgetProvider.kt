@@ -15,7 +15,7 @@ class LibertyWidgetProvider : RNWidgetProvider() {
         private var last: List<Any?>? = null
 
         internal fun publish(context: Context, snapshot: Snapshot) {
-            val display = listOf(snapshot.channel.phase, snapshot.channel.error, snapshot.bluetooth,
+            val display = listOf(snapshot.channel.phase, snapshot.channel.error, snapshot.channel.deviceName, snapshot.bluetooth,
                 snapshot.battery?.value, snapshot.ambient?.value, snapshot.multipoint.enabled?.value,
                 snapshot.multipoint.hosts?.value, snapshot.modeIoBusy, snapshot.awaitingMode)
             main.post {

@@ -101,6 +101,7 @@ export type Snapshot = {
   channel: {
     phase: Phase;
     candidateId: CandidateId | null;
+    deviceName?: string | null;
     error: BridgeError | null;
   };
   profile: {model: 'A3957'; validatedAtMs: number} | null;

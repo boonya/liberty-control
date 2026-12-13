@@ -66,13 +66,9 @@ internal class BondedDevices(private val bluetooth: ClassicBluetooth) {
     fun listWithHistory(nativeKeys: List<String>, preferredKey: String?): Triple<List<BondedCandidate>, List<CandidateId>, CandidateId?> =
         withBondedSnapshot { devices ->
             val candidates = devices.map { device ->
-                val safeLabel = device.label?.trim()?.takeUnless {
-                    it.isBlank() || MAC_ADDRESS.containsMatchIn(it) ||
-                        it.contains(device.nativeKey, ignoreCase = true)
-                } ?: "Bluetooth device"
                 val displayAddress = device.nativeKey.takeIf(MAC_ADDRESS::matches)?.replace('-', ':')?.uppercase()
                     ?.takeUnless { it == "00:00:00:00:00:00" || it == "02:00:00:00:00:00" }
-                BondedCandidate(idsByKey.getValue(device.nativeKey), safeLabel, displayAddress)
+                BondedCandidate(idsByKey.getValue(device.nativeKey), displayName(device) ?: "Bluetooth device", displayAddress)
             }
             val history = (listOfNotNull(preferredKey) + nativeKeys).mapNotNull { idsByKey[it] }.distinct()
             Triple(candidates, history, idsByKey[preferredKey])
@@ -135,7 +131,11 @@ internal class BondedDevices(private val bluetooth: ClassicBluetooth) {
         }
     }
 
-    private companion object {
-        val MAC_ADDRESS = Regex("(?i)[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}")
+    companion object {
+        private val MAC_ADDRESS = Regex("(?i)[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}")
+
+        fun displayName(device: BondedDevice): String? = device.label?.trim()?.takeUnless {
+            it.isBlank() || MAC_ADDRESS.containsMatchIn(it) || it.contains(device.nativeKey, ignoreCase = true)
+        }
     }
 }

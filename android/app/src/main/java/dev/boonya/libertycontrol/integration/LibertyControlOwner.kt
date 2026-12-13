@@ -318,9 +318,9 @@ internal class LibertyControlOwner(
         val work = begin(op, reply, deadlines.openMs)
         fun resolveCandidate() {
             if (!current(work)) return
-            worker(access, { devices.resolve(id).nativeKey }) { result ->
+            worker(access, { devices.resolve(id).let { it.nativeKey to BondedDevices.displayName(it) } }) { result ->
                 if (!currentBeforeDeadline(work)) return@worker
-                result.fold({ key -> open(work, id, key) }, { reject(work, failureCode(it)) })
+                result.fold({ (key, name) -> open(work, id, key, name) }, { reject(work, failureCode(it)) })
             }
         }
         if (previous != null) {
@@ -692,7 +692,7 @@ internal class LibertyControlOwner(
         }
     }
 
-    private fun open(work: Work, id: CandidateId, key: String) {
+    private fun open(work: Work, id: CandidateId, key: String, name: String?) {
         try {
             val readOnly = work.operation == Operation.CONNECT_READ_ONLY
             // Only the explicit experiment may use the candidate endpoint; share
@@ -705,7 +705,7 @@ internal class LibertyControlOwner(
             worker(io, { channel.open() }) { result ->
                 if (!currentBeforeDeadline(work, active)) return@worker
                 result.fold({
-                    publish(state.copy(channel = ChannelDto(Phase.VALIDATING, id)))
+                    publish(state.copy(channel = ChannelDto(Phase.VALIDATING, id, deviceName = name)))
                     if (readOnly) observeLive(work, active)
                     else {
                         arm(work, deadlines.validationMs)
@@ -809,7 +809,10 @@ internal class LibertyControlOwner(
     private fun observed(id: CandidateId, status: A3957Status, readOnly: Boolean = false): Snapshot {
         val now = utcMillis()
         return state.copy(
-            channel = ChannelDto(if (readOnly) Phase.READ_ONLY_OBSERVED else Phase.READY, id),
+            channel = ChannelDto(
+                if (readOnly) Phase.READ_ONLY_OBSERVED else Phase.READY, id,
+                deviceName = state.channel.deviceName.takeIf { state.channel.candidateId == id },
+            ),
             profile = if (readOnly) null else ProfileDto(now),
             battery = status.battery?.let {
                 Observed(BatteryDto(

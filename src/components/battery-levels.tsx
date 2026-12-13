@@ -1,35 +1,19 @@
 import React from 'react';
 import {Image, StyleSheet, Text, View} from 'react-native';
-import {batteryFraction} from '@/shared/battery';
+import {batteryLevels} from '@/shared/battery';
 import type {Battery} from '@/shared/liberty-control-bridge';
 
 const caseIcon = require('../icons/case.png');
-const parts = [
-  {kind: 'left', badge: 'L', label: 'Лівий навушник'},
-  {kind: 'right', badge: 'R', label: 'Правий навушник'},
-  {kind: 'case', badge: null, label: 'Кейс'},
-] as const;
-
 export function BatteryLevels({levels}: {levels?: Battery}) {
   return (
     <View style={styles.row}>
-      {parts.map(({kind, badge, label}) => {
-        const reading = levels?.[kind];
-        const fraction = batteryFraction(reading);
-        const percent = fraction === null ? null : Math.round(fraction * 100);
-        const approximate =
-          reading?.scale === 'steps' &&
-          percent !== null &&
-          percent > 0 &&
-          percent < 100;
-        const value =
-          percent === null ? '—' : `${approximate ? '≈' : ''}${percent}%`;
+      {batteryLevels(levels).map(({kind, badge, fraction, value, label}) => {
         return (
           <View
             key={kind}
             style={styles.column}
             accessible
-            accessibilityLabel={`${label}: ${percent === null ? 'заряд невідомий' : `${approximate ? 'приблизно ' : ''}${percent}%`}`}
+            accessibilityLabel={label}
           >
             <View style={styles.reading}>
               {badge ? (

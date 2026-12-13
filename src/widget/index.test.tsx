@@ -151,8 +151,13 @@ test('offline widget explicitly connects only to its currently remembered bonded
   expect(latest().remembered).toBe(id);
   expect(native.connectReadOnly).not.toHaveBeenCalled();
   const data = {id, epoch: idle.ownerEpoch, generation: idle.generation};
+  native.getWidgetSnapshot
+    .mockResolvedValueOnce(idle)
+    .mockResolvedValueOnce(live);
   await click('CONNECT_LAST', data);
   expect(native.connectReadOnly).toHaveBeenCalledWith(id);
+  expect(latest().snapshot).toBe(live);
+  expect(native.openControlApp).not.toHaveBeenCalled();
 
   native.getRememberedSelection.mockResolvedValueOnce({
     candidateId: null,
@@ -163,6 +168,42 @@ test('offline widget explicitly connects only to its currently remembered bonded
   expect(native.openControlApp).toHaveBeenCalledTimes(1);
   expect(native.connectReadOnly).toHaveBeenCalledTimes(1);
   expect(latest().remembered).toBeUndefined();
+});
+
+test('a failed connection can be retried manually in the current generation', async () => {
+  const {native, click, latest} = fixture(idle);
+  const failed = {...idle, generation: idle.generation + 1};
+  native.getWidgetSnapshot
+    .mockResolvedValueOnce(idle)
+    .mockResolvedValueOnce(failed);
+  native.getRememberedSelection
+    .mockResolvedValueOnce({
+      ownerEpoch: idle.ownerEpoch,
+      generation: idle.generation,
+      candidateId: id,
+    })
+    .mockResolvedValueOnce({
+      ownerEpoch: failed.ownerEpoch,
+      generation: failed.generation,
+      candidateId: id,
+    });
+  const connectReadOnly = jest.fn(async () => ({
+    ok: false,
+    error: {code: 'timeout'},
+  }));
+  NativeModules.LibertyControl.connectReadOnly = connectReadOnly;
+  await click('CONNECT_LAST', {
+    id,
+    epoch: idle.ownerEpoch,
+    generation: idle.generation,
+  });
+  expect(connectReadOnly).toHaveBeenCalledTimes(1);
+  expect(native.openControlApp).not.toHaveBeenCalled();
+  expect(latest()).toMatchObject({
+    snapshot: failed,
+    notice: 'connectFailed',
+    remembered: id,
+  });
 });
 
 function widgetElements(
@@ -176,6 +217,8 @@ function widgetElements(
     type: unknown;
     props: {children?: unknown} & Record<string, unknown>;
   };
+  if (typeof element.type === 'function')
+    return widgetElements(element.type(element.props), type);
   return [
     ...(element.type === type ? [element.props] : []),
     ...widgetElements(element.props.children, type),
@@ -187,7 +230,10 @@ function widgetTexts(tree: unknown): Record<string, unknown>[] {
 
 const links = (tree: unknown) =>
   widgetElements(tree, 'FlexWidget').filter(
-    ({clickAction}) => clickAction === 'OPEN_URI',
+    ({clickAction, clickActionData}) =>
+      clickAction === 'OPEN_URI' &&
+      (clickActionData as {uri?: string})?.uri ===
+        'libertycontrol://multipoint',
   );
 
 test('uses one Multipoint link containing only connected names at any height', () => {
@@ -212,11 +258,17 @@ test('uses one Multipoint link containing only connected names at any height', (
     expect(extra).toHaveLength(0);
     expect(row.clickActionData).toEqual({uri: 'libertycontrol://multipoint'});
     expect(row.accessibilityLabel).toBe('Multipoint: Phone, Desktop');
-    expect(widgetTexts(row.children)).toMatchObject([
-      {text: 'Phone, Desktop', maxLines: 1, truncate: 'END'},
-    ]);
+    expect(widgetTexts(row.children)).toHaveLength(0);
+    const names = widgetTexts(LibertyWidget({snapshot, height})).find(
+      ({text}) => text === 'Phone, Desktop',
+    );
+    expect(names).toMatchObject({
+      maxLines: 1,
+      truncate: 'END',
+    });
+    expect(names?.clickAction).toBeUndefined();
     expect(widgetElements(row.children, 'ImageWidget')).toMatchObject([
-      {imageWidth: 16, imageHeight: 16},
+      {imageWidth: 18, imageHeight: 18},
     ]);
   }
 });
@@ -264,7 +316,7 @@ test('uses ordered icon buttons and disables mode taps until confirmed', () => {
     {
       clickActionData: {target: 'anc'},
       clickAction: 'MODE',
-      style: {width: 40, height: 40},
+      style: {width: 48, height: 48},
     },
     {
       clickActionData: {target: 'normal'},
@@ -283,9 +335,18 @@ test('uses ordered icon buttons and disables mode taps until confirmed', () => {
       ({clickAction}) => !clickAction,
     ),
   ).toBe(true);
+  expect(
+    controls({...snapshot, channel: {...snapshot.channel, phase: 'ready'}}),
+  ).toHaveLength(3);
+  expect(
+    controls({
+      ...snapshot,
+      channel: {...snapshot.channel, phase: 'ready'},
+    }).every(({clickAction}) => !clickAction),
+  ).toBe(true);
 });
 
-test('paints battery levels in their corresponding outline and announces their readings', () => {
+test('shares the app battery values, shows the case track, and announces the readings', () => {
   const snapshot: Snapshot = {
     ...live,
     battery: {
@@ -297,41 +358,66 @@ test('paints battery levels in their corresponding outline and announces their r
       },
     },
   };
-  const tree = LibertyWidget({snapshot, height: 128});
+  const tree = LibertyWidget({snapshot});
   expect(tree.props.accessibilityLabel).toMatch(
-    /50%.*1\/4.*(?:невідомо|unknown)/,
+    /50%.*25%.*(?:невідомий|unknown)/,
   );
-  const icons = widgetElements(tree, 'SvgWidget');
-  expect(
-    icons
-      .slice(0, 3)
-      .every(({style}) => (style as {width: number}).width === 32),
-  ).toBe(true);
-  expect(icons.slice(3, 6)).toMatchObject([
-    {
-      svg: expect.stringMatching(/translate\(6 0\).*height="9"/),
-      style: {width: 16, height: 16},
-    },
-    {svg: expect.stringMatching(/translate\(-6 0\).*height="4.5"/)},
-    {
-      svg: expect.stringMatching(
-        /M14,4 H36.*stroke-dasharray|stroke-dasharray.*M14,4 H36/,
-      ),
-    },
+  expect(widgetTexts(tree).map(({text}) => text)).toEqual(
+    expect.arrayContaining(['L', '50%', 'R', '≈25%', '—']),
+  );
+  const boxes = widgetElements(tree, 'FlexWidget').map(({style}) => style);
+  expect(boxes).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        borderColor: '#86efac',
+        borderWidth: 1,
+        width: 48,
+        height: 4,
+      }),
+      expect.objectContaining({
+        width: 24,
+        height: 4,
+        backgroundColor: '#4ade80',
+      }),
+      expect.objectContaining({
+        width: 12,
+        height: 4,
+        backgroundColor: '#4ade80',
+      }),
+    ]),
+  );
+  expect(widgetElements(tree, 'SvgWidget').at(-1)?.svg).toContain('M14,4 H36');
+});
+
+test('pins the header and modes above an expanding spacer and the battery and hosts below it', () => {
+  const snapshot: Snapshot = {
+    ...live,
+    channel: {...live.channel, deviceName: 'Long Liberty label'},
+  };
+  const tree = LibertyWidget({snapshot, width: 268, height: 245});
+  const [header, modes, spacer, battery, hosts] = tree.props.children;
+  expect(widgetTexts(header)).toMatchObject([
+    {text: 'Long Liberty label', maxLines: 1, truncate: 'END'},
   ]);
-  expect(icons[5].svg).not.toContain('clipPath');
-  const empty = LibertyWidget({
-    snapshot: {
-      ...snapshot,
-      battery: {
-        observedAtMs: 1,
-        value: {left: null, right: null, case: {scale: 'percent', value: 0}},
-      },
-    },
-    height: 128,
-  });
-  expect(widgetElements(empty, 'SvgWidget')[5].svg).not.toMatch(
-    /clipPath|stroke-dasharray/,
+  expect(
+    widgetElements(header, 'FlexWidget').find(
+      ({clickAction}) => clickAction === 'OPEN_URI',
+    ),
+  ).toMatchObject({clickActionData: {uri: 'libertycontrol://headphones'}});
+  expect(
+    widgetElements(modes, 'FlexWidget').filter(
+      ({clickAction}) => clickAction === 'MODE',
+    ),
+  ).toHaveLength(3);
+  expect(widgetElements(modes, 'SvgWidget')).toMatchObject(
+    Array.from({length: 3}, () => ({style: {width: 64, height: 64}})),
+  );
+  expect(modes.props.style.height).toBe(80);
+  expect(spacer.props.style).toMatchObject({height: 0, flex: 1});
+  expect(widgetTexts(battery).map(({text}) => text)).toContain('L');
+  expect(links(hosts)).toHaveLength(1);
+  expect(widgetTexts(LibertyWidget({snapshot: live}))[0].text).toBe(
+    'Liberty 5',
   );
 });
 
@@ -359,16 +445,15 @@ test('disconnected widget shows only a centered Connect button', () => {
     alignItems: 'center',
   });
   const settings = widgetElements(withRemembered, 'ImageWidget');
-  expect(settings).toHaveLength(1);
-  expect(settings[0]).toMatchObject({
-    clickAction: 'OPEN_URI',
-    clickActionData: {uri: 'libertycontrol://headphones'},
-  });
+  expect(settings).toHaveLength(0);
 
   const withoutRemembered = LibertyWidget({snapshot: idle, height: 245});
   const openTexts = widgetTexts(withoutRemembered);
   expect(openTexts).toHaveLength(1);
-  expect(openTexts[0].clickAction).toBe('OPEN_APP');
+  expect(openTexts[0]).toMatchObject({
+    clickAction: 'OPEN_URI',
+    clickActionData: {uri: 'libertycontrol://headphones'},
+  });
 });
 
 test('connecting widget keeps the status text and hides the Connect button', () => {
@@ -388,9 +473,5 @@ test('connecting widget keeps the status text and hides the Connect button', () 
     LibertyWidget({snapshot: connecting, height: 245, remembered: id}),
     'ImageWidget',
   );
-  expect(settings).toHaveLength(1);
-  expect(settings[0]).toMatchObject({
-    clickAction: 'OPEN_URI',
-    clickActionData: {uri: 'libertycontrol://headphones'},
-  });
+  expect(settings).toHaveLength(0);
 });

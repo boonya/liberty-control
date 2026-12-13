@@ -193,6 +193,7 @@ internal object Int01Tests {
         socket.reads.add(update.copyOfRange(31, update.size))
         val first = ok(result.await())
         check(first.channel.phase == Phase.READ_ONLY_OBSERVED && first.profile == null)
+        check(first.channel.deviceName == null) // The default fake name is its MAC address.
         check(first.battery?.value?.left == BatteryReadingDto.Steps(3, 9))
         val second = advanced.await()
         check(second.revision > first.revision && second.generation == first.generation)
@@ -631,23 +632,26 @@ internal object Int01Tests {
     }
 
     private fun switchClosesBeforeOpening() {
-        val bt = Peer().apply { second = true }
+        val bt = Peer().apply { second = true; named = true }
         val owner = LibertyControlOwner(BondedDevices(bt), MemoryStore(), profile)
         val candidates = ok(waitFor(owner::list)).candidates
         val old = start<ResultDto<Snapshot>> { owner.connect(candidates[0].id, it) }
         val first = bt.nextSocket()
         first.nextWrite()
+        check(snapshot(owner).channel.deviceName == "Daily earbuds")
         val next = start<ResultDto<Snapshot>> { owner.connect(candidates[1].id, it) }
         failure("cancelled", old.await())
         val second = bt.nextSocket()
         check(first.closed.count == 0L)
         second.nextWrite()
         second.reads.add(response())
-        check(ok(next.await()).channel.candidateId == candidates[1].id)
+        val replacement = ok(next.await()).channel
+        check(replacement.candidateId == candidates[1].id && replacement.deviceName == "Travel earbuds")
+        check(ok(waitFor(owner::list)).candidates[1].label == replacement.deviceName)
         owner.systemChanged(adapterTurningOff = true)
         val after = snapshot(owner)
         second.closed.waitDone()
-        check(after.channel.phase == Phase.IDLE && after.profile == null)
+        check(after.channel.phase == Phase.IDLE && after.profile == null && after.channel.deviceName == null)
     }
 
     private fun openTimeoutClosesAndUnblocks() {
@@ -736,6 +740,7 @@ internal object Int01Tests {
         @Volatile var enabled = true
         @Volatile var bonded = true
         @Volatile var second = false
+        var named = false
         var expectedUuid = profile.serviceUuid
         var transportOnly = false
         @Volatile var blockOpen = false
@@ -756,7 +761,7 @@ internal object Int01Tests {
         }
         private fun device(key: String) = object : BondedDevice {
             override val nativeKey = key
-            override val label = key
+            override val label = if (!named) key else if (key == Int01Tests.key) "  Daily earbuds  " else " Travel earbuds "
             override fun createSecureRfcommSocket(serviceUuid: UUID): RfcommSocket {
                 check(serviceUuid == expectedUuid)
                 check(socketCount.incrementAndGet() == 1)
