@@ -42,6 +42,15 @@ function available(s: Snapshot | null): s is Snapshot {
   return s?.bluetooth.permission === 'granted' && s.bluetooth.adapter === 'on';
 }
 
+export function isReadOnly(s: Snapshot | null): boolean {
+  return (
+    available(s) &&
+    s.channel.phase === 'readOnlyObserved' &&
+    s.channel.candidateId !== null &&
+    s.channel.error === null
+  );
+}
+
 export function isReady(s: Snapshot): boolean {
   return (
     available(s) &&
@@ -171,9 +180,9 @@ function createConsumer(
           ? (candidates.find((item) => item.id === remembered.candidateId) ??
             null)
           : null;
-      const history = (
-        result.value.history ?? (preferred ? [preferred.id] : [])
-      )
+      const history = [
+        ...new Set(result.value.history ?? (preferred ? [preferred.id] : [])),
+      ]
         .map((candidateId) =>
           candidates.find((item) => item.id === candidateId),
         )
@@ -295,11 +304,80 @@ function createConsumer(
         (!connecting || next.channel.candidateId === candidateId)
       ) {
         accept(next, 'command');
+        const latest = state.snapshot;
+        return (
+          !!latest &&
+          latest.ownerEpoch === next.ownerEpoch &&
+          latest.generation === next.generation &&
+          (!connecting || latest.channel.candidateId === candidateId)
+        );
       }
     } else if (current.revision === start.revision) {
       // Without a newer owner snapshot, show the typed command rejection.
       // Published errors and channel phases always come from snapshots.
       update({commandError: result.error});
+    }
+  }
+
+  let opening = false;
+  async function openDevice(candidateId: CandidateId, expected: Snapshot) {
+    const start = state.snapshot;
+    if (
+      opening ||
+      disposed ||
+      rechecking ||
+      !available(start) ||
+      state.pending ||
+      start.ownerEpoch !== expected.ownerEpoch ||
+      start.generation !== expected.generation ||
+      start.channel.phase !== expected.channel.phase ||
+      start.channel.candidateId !== expected.channel.candidateId ||
+      state.list.kind !== 'loaded' ||
+      !state.list.candidates.some(({id}) => id === candidateId)
+    )
+      return false;
+    opening = true;
+    const epoch = start.ownerEpoch;
+    let generation = start.generation;
+    const isIdleInContext = () => {
+      const idle = state.snapshot;
+      return (
+        !disposed &&
+        !rechecking &&
+        available(idle) &&
+        idle.ownerEpoch === epoch &&
+        idle.generation === generation &&
+        idle.channel.phase === 'idle'
+      );
+    };
+    try {
+      if (isReadOnly(start) || isReady(start)) {
+        if (start.channel.candidateId === candidateId) return true;
+        if (!(await command('disconnect', null))) return false;
+        generation++;
+        if (!isIdleInContext()) return false;
+        await loadList();
+      }
+      if (
+        !isIdleInContext() ||
+        !(await command(
+          bridge.connectReadOnly ? 'connectReadOnly' : 'connect',
+          candidateId,
+        ))
+      )
+        return false;
+      await loadList();
+      const current = state.snapshot;
+      return (
+        !disposed &&
+        !!current &&
+        current.ownerEpoch === epoch &&
+        current.generation === generation + 1 &&
+        current.channel.candidateId === candidateId &&
+        (isReadOnly(current) || isReady(current))
+      );
+    } finally {
+      opening = false;
     }
   }
 
@@ -351,6 +429,18 @@ function createConsumer(
     },
     reload: reconcile,
     command,
+    openDevice,
+    disconnect(expected: Snapshot) {
+      const current = state.snapshot;
+      if (
+        current?.ownerEpoch !== expected.ownerEpoch ||
+        current.generation !== expected.generation ||
+        current.channel.candidateId !== expected.channel.candidateId ||
+        current.channel.phase !== expected.channel.phase
+      )
+        return;
+      return command('disconnect', null);
+    },
     access,
     dispose() {
       disposed = true;
@@ -388,10 +478,9 @@ export function useLibertyControl(
     access: (
       action: Parameters<ReturnType<typeof createConsumer>['access']>[0],
     ) => ref.current?.access(action),
-    connect: (id: CandidateId) => ref.current?.command('connect', id),
-    connectReadOnly: (id: CandidateId) =>
-      ref.current?.command('connectReadOnly', id),
-    disconnect: () => ref.current?.command('disconnect', null),
+    openDevice: (id: CandidateId, expected: Snapshot) =>
+      ref.current?.openDevice(id, expected),
+    disconnect: (expected: Snapshot) => ref.current?.disconnect(expected),
     refresh: () => ref.current?.command('refresh', null),
   };
 }

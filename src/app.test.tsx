@@ -1,7 +1,9 @@
 import React from 'react';
 import {BackHandler} from 'react-native';
-import {render, screen} from '@testing-library/react-native';
+import {fireEvent, render, screen} from '@testing-library/react-native';
 import App from '@/app';
+import {appVersion} from '@/shared/app-info';
+import {license} from '@/shared/license';
 
 jest.mock(
   'react-native-safe-area-context',
@@ -12,13 +14,24 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-test('starts on the headphones list without a Back action when Bluetooth is unavailable', () => {
+test('starts on the known list offline, with add and about available', () => {
   const subscribe = jest.spyOn(BackHandler, 'addEventListener');
   render(<App />);
-  expect(screen.getByRole('header', {name: 'Вибір навушників'})).toBeTruthy();
+  expect(screen.getByRole('header', {name: 'Liberty Control'})).toBeTruthy();
+  expect(screen.queryByRole('button', {name: 'Назад'})).toBeNull();
+  expect(subscribe).not.toHaveBeenCalled();
+  fireEvent.press(screen.getByRole('button', {name: 'Додати навушники'}));
   expect(
     screen.getByText('Керування через Bluetooth поки недоступне.'),
   ).toBeTruthy();
-  expect(screen.queryByRole('button', {name: 'Назад'})).toBeNull();
-  expect(subscribe).not.toHaveBeenCalled();
+  fireEvent.press(screen.getByRole('button', {name: 'Назад'}));
+  fireEvent.press(screen.getByRole('button', {name: 'Інформація'}));
+  expect(screen.getByRole('header', {name: 'Інформація'})).toBeTruthy();
+  expect(
+    screen.getByRole('image', {name: 'Логотип Liberty Control'}),
+  ).toBeTruthy();
+  expect(screen.getByText(`Версія ${appVersion}`)).toBeTruthy();
+  expect(screen.getByText(license.trimEnd())).toBeTruthy();
+  fireEvent.press(screen.getByRole('button', {name: 'Назад'}));
+  expect(screen.getByRole('header', {name: 'Liberty Control'})).toBeTruthy();
 });

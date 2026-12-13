@@ -1,5 +1,6 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {
+  Alert,
   BackHandler,
   Linking,
   ScrollView,
@@ -7,115 +8,243 @@ import {
   StyleSheet,
 } from 'react-native';
 import {SafeAreaProvider, SafeAreaView} from 'react-native-safe-area-context';
+import {About} from '@/screens/about';
+import {AddHeadphones} from '@/screens/add-headphones';
 import {Headphones} from '@/screens/headphones';
 import {HeadphonesList} from '@/screens/headphones-list';
 import {Multipoint} from '@/screens/multipoint';
+import {errorMessage} from '@/shared/control-errors';
 import type {
   Candidate,
   LibertyControlUiPort,
 } from '@/shared/liberty-control-bridge';
-import {MULTIPOINT_URI} from '@/shared/multipoint-hosts';
 import {nativeLibertyControlPort} from '@/shared/native-liberty-control';
-import {isReady, useLibertyControl} from '@/shared/use-liberty-control';
+import {HEADPHONES_URI, MULTIPOINT_URI} from '@/shared/routes';
+import {
+  isReadOnly,
+  isReady,
+  useLibertyControl,
+} from '@/shared/use-liberty-control';
 
-type Destination = 'headphones' | 'list' | 'multipoint';
+type Destination = 'headphones' | 'list' | 'multipoint' | 'add' | 'about';
+type WidgetDestination = 'headphones' | 'multipoint';
+function widgetDestination(url: string | null): WidgetDestination | null {
+  return url === HEADPHONES_URI
+    ? 'headphones'
+    : url === MULTIPOINT_URI
+      ? 'multipoint'
+      : null;
+}
 
 function Navigation({port}: {port?: LibertyControlUiPort}) {
   const [destination, setDestination] = useState<Destination>('headphones');
-  const [initialLinkPending, setInitialLinkPending] = useState(false);
-  const listForConnection = useRef<string | null>(null);
-  const [selection, setSelection] = useState<{
-    candidate: Candidate;
-    epoch: string;
-    port: LibertyControlUiPort;
+  const [initialLink, setInitialLink] = useState<WidgetDestination | null>(
+    null,
+  );
+  const [openingName, setOpeningName] = useState('');
+  const [failure, setFailure] = useState(false);
+  const lastDevice = useRef<{
+    device: Candidate;
+    owner: string;
+    port?: LibertyControlUiPort;
   } | null>(null);
-  // Keep the bonded-device list current so it can also resolve the active name.
+  const navigationToken = useRef(0);
+  const dialogOpen = useRef(false);
+  const opening = useRef(false);
+  const mounted = useRef(false);
+  const currentPort = useRef(port);
+  currentPort.current = port;
   const consumer = useLibertyControl(port, true);
-  const {snapshot, list, pending, uiError} = consumer.state;
-  const readOnly =
-    snapshot?.channel.phase === 'readOnlyObserved' &&
-    snapshot.channel.candidateId !== null &&
-    snapshot.channel.error === null &&
-    snapshot.bluetooth.permission === 'granted' &&
-    snapshot.bluetooth.adapter === 'on';
+  const {snapshot, list, pending, uiError, accessBusy, commandError} =
+    consumer.state;
+  const readOnly = isReadOnly(snapshot);
   const connected = !!snapshot && (readOnly || isReady(snapshot));
   const requestHosts = port?.bridge.refreshHosts;
   const canMultipoint =
+    !!snapshot &&
     readOnly &&
     !!requestHosts &&
     snapshot.multipoint.hostsCapability !== 'unsupported';
   const canOpenLink = useRef(canMultipoint);
   canOpenLink.current = canMultipoint;
 
-  const connectionKey =
-    connected && snapshot
-      ? `${snapshot.ownerEpoch}:${snapshot.generation}:${snapshot.channel.candidateId}`
-      : null;
-  const listForActiveConnection = connectionKey === listForConnection.current;
-  const invalidDestination =
+  const screen =
     (destination === 'multipoint' && !canMultipoint) ||
-    (destination === 'list' && !listForActiveConnection);
-  const screen = !connected
-    ? 'list'
-    : invalidDestination
-      ? 'headphones'
+    destination === 'headphones'
+      ? connected
+        ? 'headphones'
+        : 'list'
       : destination;
+  const navigate = useCallback((next: Destination) => {
+    navigationToken.current++;
+    setInitialLink(null);
+    setFailure(false);
+    setDestination(next);
+  }, []);
   useEffect(() => {
-    if (!connected || invalidDestination) setDestination('headphones');
-  }, [connected, invalidDestination]);
+    if (destination === 'multipoint' && !canMultipoint) navigate('headphones');
+  }, [destination, canMultipoint, navigate]);
 
+  const backTarget =
+    screen === 'add' || screen === 'about'
+      ? 'list'
+      : screen === 'multipoint' || (screen === 'list' && connected)
+        ? 'headphones'
+        : null;
   useEffect(() => {
-    if (!connected || screen === 'headphones') return;
+    if (!backTarget) return;
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
-      setDestination('headphones');
+      if (!opening.current) navigate(backTarget);
       return true;
     });
     return () => back.remove();
-  }, [connected, screen]);
+  }, [backTarget, navigate]);
 
   useEffect(() => {
-    let mounted = true;
+    mounted.current = true;
+    let listening = true;
     let receivedLink = false;
+    const launchToken = navigationToken.current;
     const subscription = Linking.addEventListener('url', ({url}) => {
-      if (url !== MULTIPOINT_URI) return;
+      const target = widgetDestination(url);
+      if (!target) return;
       receivedLink = true;
-      setInitialLinkPending(false);
-      if (canOpenLink.current) setDestination('multipoint');
+      setInitialLink(null);
+      if (target === 'headphones' || canOpenLink.current) navigate(target);
     });
     Linking.getInitialURL().then(
       (url) => {
-        if (mounted && !receivedLink && url === MULTIPOINT_URI)
-          setInitialLinkPending(true);
+        if (
+          listening &&
+          !receivedLink &&
+          navigationToken.current === launchToken
+        )
+          setInitialLink(widgetDestination(url));
       },
       () => {},
     );
     return () => {
-      mounted = false;
+      listening = false;
+      mounted.current = false;
       subscription.remove();
     };
-  }, []);
+  }, [navigate]);
 
   useEffect(() => {
-    if (!initialLinkPending || (!snapshot && port && uiError !== 'snapshot'))
-      return;
-    setInitialLinkPending(false);
-    if (canMultipoint) setDestination('multipoint');
-  }, [initialLinkPending, snapshot, port, uiError, canMultipoint]);
+    if (!initialLink || (!snapshot && port && uiError !== 'snapshot')) return;
+    setInitialLink(null);
+    if (initialLink === 'headphones' || canMultipoint) navigate(initialLink);
+  }, [initialLink, snapshot, port, uiError, canMultipoint, navigate]);
 
-  const storedSelection =
-    selection?.port === port && selection?.epoch === snapshot?.ownerEpoch
-      ? selection?.candidate
+  const activeId = connected ? snapshot?.channel.candidateId : null;
+  const active =
+    list.kind === 'loaded'
+      ? list.candidates.find(({id}) => id === activeId)
       : undefined;
-  const chosenDevice =
-    storedSelection ?? (list.kind === 'loaded' ? list.preferred : null);
-  const activeId = snapshot?.channel.candidateId;
+  const last = lastDevice.current;
   const activeName =
-    (list.kind === 'loaded'
-      ? list.candidates.find(({id}) => id === activeId)?.label
-      : undefined) ??
-    (chosenDevice?.id === activeId ? chosenDevice?.label : undefined) ??
-    'Liberty 5';
-  const goToHeadphones = () => setDestination('headphones');
+    active?.label ??
+    (last &&
+    last.port === port &&
+    last.owner === snapshot?.ownerEpoch &&
+    last.device.id === activeId
+      ? last.device.label
+      : 'Liberty 5');
+  const known = list.kind === 'loaded' ? list.history : [];
+  const disabled = !!openingName || pending !== null || accessBusy;
+
+  function confirm(title: string, detail: string, action: () => void) {
+    if (dialogOpen.current) return;
+    dialogOpen.current = true;
+    const token = navigationToken.current;
+    Alert.alert(
+      title,
+      detail,
+      [
+        {
+          text: 'Скасувати',
+          style: 'cancel',
+          onPress: () => {
+            dialogOpen.current = false;
+          },
+        },
+        {
+          text: 'ОК',
+          onPress: () => {
+            dialogOpen.current = false;
+            if (
+              mounted.current &&
+              token === navigationToken.current &&
+              currentPort.current === port
+            )
+              action();
+          },
+        },
+      ],
+      {cancelable: false},
+    );
+  }
+
+  function open(device: Candidate) {
+    if (!snapshot || disabled || opening.current || dialogOpen.current) return;
+    if (device.id === activeId) {
+      navigate('headphones');
+      return;
+    }
+    const expected = snapshot;
+    const run = async () => {
+      if (opening.current) return;
+      opening.current = true;
+      setOpeningName(device.label);
+      setFailure(false);
+      const token = navigationToken.current;
+      try {
+        const success = await consumer.openDevice(device.id, expected);
+        if (
+          !mounted.current ||
+          token !== navigationToken.current ||
+          currentPort.current !== port
+        )
+          return;
+        if (success) {
+          lastDevice.current = {device, owner: expected.ownerEpoch, port};
+          navigate('headphones');
+        } else setFailure(true);
+      } finally {
+        opening.current = false;
+        if (mounted.current) setOpeningName('');
+      }
+    };
+    if (activeId)
+      confirm(
+        'Замінити навушники?',
+        `Закрити сесію керування «${activeName}» і підключити «${device.label}»? Пари Android не видаляються.`,
+        run,
+      );
+    else run();
+  }
+
+  function disconnect(device: Candidate) {
+    if (disabled || device.id !== activeId || !snapshot) return;
+    confirm(
+      'Відключити керування?',
+      `Закрити сесію керування «${device.label}»? Пара Android не видаляється.`,
+      () => {
+        consumer.disconnect(snapshot);
+      },
+    );
+  }
+
+  const failureMessage = commandError ?? snapshot?.channel.error;
+  const status = openingName
+    ? `Підключення… ${openingName}`
+    : failureMessage
+      ? errorMessage[failureMessage.code]
+      : failure
+        ? 'Не вдалося підключити вибраний пристрій. Перевірте список і спробуйте ще раз.'
+        : undefined;
+  const goToHeadphones = () => navigate('headphones');
+  const goToList = () => navigate('list');
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -139,26 +268,39 @@ function Navigation({port}: {port?: LibertyControlUiPort}) {
             name={activeName}
             snapshot={snapshot}
             modeBridge={readOnly ? port?.bridge : undefined}
-            busy={pending !== null}
+            busy={disabled}
             multipointAvailable={canMultipoint}
-            onList={() => {
-              listForConnection.current = connectionKey;
-              setDestination('list');
-            }}
+            onList={goToList}
             onMultipoint={() => {
-              if (canMultipoint) setDestination('multipoint');
+              if (canMultipoint) navigate('multipoint');
             }}
           />
+        ) : screen === 'add' ? (
+          <AddHeadphones
+            consumer={consumer}
+            available={!!port}
+            disabled={disabled}
+            status={status}
+            onDevice={open}
+            onBack={() => {
+              if (!opening.current) goToList();
+            }}
+          />
+        ) : screen === 'about' ? (
+          <About onBack={goToList} />
         ) : (
           <HeadphonesList
-            consumer={consumer}
-            port={port}
-            selected={chosenDevice}
-            onSelect={(candidate) => {
-              if (port && snapshot)
-                setSelection({port, epoch: snapshot.ownerEpoch, candidate});
-            }}
-            onBack={connected ? goToHeadphones : undefined}
+            devices={known}
+            activeId={activeId}
+            disabled={disabled}
+            status={
+              status ??
+              (list.kind === 'loading' ? 'Завантажуємо навушники…' : undefined)
+            }
+            onDevice={open}
+            onDisconnect={disconnect}
+            onAdd={() => navigate('add')}
+            onAbout={() => navigate('about')}
           />
         )}
       </ScrollView>

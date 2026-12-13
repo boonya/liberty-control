@@ -25,11 +25,13 @@ profile switch. See the [G1 evidence runbook](liberty-control-g1-evidence.md).
   first frame; EOF or read failure retires the session. A quiet connection
   does not imply fresh data.
 - Candidate IDs are random, process-epoch scoped, and remapped from the live
-  bond set. The one private preference is the last positively validated native
-  device key; the picker gets only a scoped opaque hint for a still-bonded
-  device. The hint is not connection state and never triggers auto-connect.
-  No profile, observations or active state are persisted. Production has no
-  verified profile, so it cannot write a new preference today.
+  bond set. The last positively validated native device key and recent validated
+  keys stay in Android preferences; the app receives their matching opaque IDs
+  for still-bonded devices. The bonded-list response also includes a valid MAC
+  address when Android provides one, for local display only. Commands, intents,
+  snapshots, and logs do not use or include this display value. History is not
+  connection state and never triggers auto-connect. Profiles, observations and
+  active state are not persisted.
 - Initial validation and refresh share the existing read-only status reader,
   but both are gated by the same verified profile record. Host information
   remains unknown. See [PROTO-01](liberty-control-protocol.md) for undecided

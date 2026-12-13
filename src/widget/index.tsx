@@ -1,5 +1,5 @@
 /* eslint-disable react-native/no-inline-styles -- Widget styles are serialized, not React Native view styles. */
-import {MULTIPOINT_URI, sortMultipointHosts} from '@/shared/multipoint-hosts';
+import {sortMultipointHosts} from '@/shared/multipoint-hosts';
 import React from 'react';
 import {NativeModules} from 'react-native';
 import {
@@ -17,6 +17,7 @@ import type {
 } from '@/shared/liberty-control-bridge';
 import {batteryGlyph, modeGlyph} from '@/icons/widget';
 import {batteryFraction} from '@/shared/battery';
+import {HEADPHONES_URI, MULTIPOINT_URI} from '@/shared/routes';
 
 const uk = Intl.DateTimeFormat()
   .resolvedOptions()
@@ -80,12 +81,11 @@ const multipointLink = {
 
 export function LibertyWidget({
   snapshot,
-  height,
   notice,
   remembered,
 }: {
   snapshot: Snapshot | null;
-  height: number;
+  height?: number;
   notice?: Notice;
   remembered?: CandidateId;
 }) {
@@ -108,7 +108,8 @@ export function LibertyWidget({
       imageWidth={24}
       imageHeight={24}
       resizeMode="contain"
-      clickAction="OPEN_APP"
+      clickAction="OPEN_URI"
+      clickActionData={{uri: HEADPHONES_URI}}
       accessibilityLabel={text('Налаштування', 'Settings')}
     />
   );
@@ -171,24 +172,20 @@ export function LibertyWidget({
     return {kind, fraction, label: `${batteryLabels[kind]}: ${value}`};
   });
   const hosts = snapshot?.multipoint.hosts?.value;
-  const rows = sortMultipointHosts(
+  const hostNames = sortMultipointHosts(
     hosts?.filter((host) => host.connected === true) ?? [],
-  );
-  const rowCount = Math.max(
-    0,
-    Math.floor(
-      (height -
-        padding * 2 -
-        headerHeight -
-        batteryHeight -
-        (showModes ? modeHeight : 0)) /
-        rowHeight,
-    ),
-  );
-  const visibleRows = rows.slice(0, rowCount);
-  const overflow = rows.length - visibleRows.length;
-  const emptyList = text('Немає підключених пристроїв', 'No connected devices');
-  const unknownList = text('Список невідомий', 'List unknown');
+  )
+    .map((host) => host.label?.trim())
+    .filter(Boolean)
+    .join(', ');
+  const hostSummary =
+    hostNames ||
+    (hosts
+      ? text(
+          'Немає підключених пристроїв з іменем',
+          'No named connected devices',
+        )
+      : text('Список невідомий', 'List unknown'));
   const status = connected
     ? text('Підключено', 'Connected')
     : text('Підключення…', 'Connecting…');
@@ -312,69 +309,33 @@ export function LibertyWidget({
               />
             ))}
           </FlexWidget>
-          {rowCount > 0 && !rows.length && (
-            <FlexWidget
-              {...multipointLink}
-              accessibilityLabel={`Multipoint: ${hosts ? emptyList : unknownList}`}
-              style={{
-                width: 'match_parent',
-                height: rowHeight,
-                justifyContent: 'center',
-              }}
-            >
-              <TextWidget
-                text={hosts ? emptyList : unknownList}
-                maxLines={1}
-                truncate="END"
-                style={detail}
-              />
+          <FlexWidget
+            {...multipointLink}
+            accessibilityLabel={`Multipoint: ${hostSummary}`}
+            style={{
+              width: 'match_parent',
+              height: rowHeight,
+              flexDirection: 'row',
+              alignItems: 'center',
+              flexGap: 4,
+            }}
+          >
+            <FlexWidget style={{width: 0, flex: 1}}>
+              {hostNames !== '' && (
+                <TextWidget
+                  text={hostNames}
+                  maxLines={1}
+                  truncate="END"
+                  style={detail}
+                />
+              )}
             </FlexWidget>
-          )}
-          {visibleRows.map((host, index) => {
-            const name = host.label ?? text('Без назви', 'Unnamed');
-            const phone = host.thisPhone
-              ? text('цей телефон', 'this phone')
-              : undefined;
-            const more = index === visibleRows.length - 1 ? overflow : 0;
-            return (
-              <FlexWidget
-                key={host.id}
-                {...multipointLink}
-                accessibilityLabel={[
-                  'Multipoint',
-                  name,
-                  phone,
-                  more ? text(`ще: ${more}`, `more: ${more}`) : undefined,
-                ]
-                  .filter(Boolean)
-                  .join(', ')}
-                style={{
-                  width: 'match_parent',
-                  height: rowHeight,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  flexGap: 4,
-                }}
-              >
-                <FlexWidget style={{width: 0, flex: 1}}>
-                  <TextWidget
-                    text={name}
-                    maxLines={1}
-                    truncate="END"
-                    style={detail}
-                  />
-                </FlexWidget>
-                {phone && (
-                  <TextWidget
-                    text={phone}
-                    maxLines={1}
-                    style={{...detail, fontSize: 10}}
-                  />
-                )}
-                {more > 0 && <TextWidget text={`+${more}`} style={detail} />}
-              </FlexWidget>
-            );
-          })}
+            <ImageWidget
+              image={require('../icons/chevron-right.png')}
+              imageWidth={16}
+              imageHeight={16}
+            />
+          </FlexWidget>
         </FlexWidget>
       )}
     </FlexWidget>
@@ -506,7 +467,6 @@ export const libertyWidgetTask: WidgetTaskHandler = async ({
   renderWidget(
     <LibertyWidget
       snapshot={snapshot}
-      height={widgetInfo.height}
       notice={notice}
       remembered={remembered}
     />,

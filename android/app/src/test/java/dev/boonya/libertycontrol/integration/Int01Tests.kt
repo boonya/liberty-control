@@ -203,7 +203,10 @@ internal object Int01Tests {
         failure("busy", waitFor<ResultDto<Unit>> { owner.probeRfcomm(Any(), "live", id, it) })
         store.saved.waitDone()
         check(socket.writes.isEmpty() && store.value == key)
-        check(ok(waitFor(owner::list)).history == listOf(id))
+        val directory = ok(waitFor(owner::list))
+        val row = directory.candidates.single()
+        check(directory.history == listOf(id) && row.id == id)
+        check(row.displayAddress == key && id.value != key && !row.toString().contains(key))
         bt.enabled = false
         owner.systemChanged(adapterTurningOff = true)
         socket.closed.waitDone()
@@ -211,6 +214,14 @@ internal object Int01Tests {
         val retired = snapshot(owner)
         check(retired.generation > first.generation && retired.channel.phase == Phase.IDLE)
         check(retired.battery == null && retired.ambient == null && retired.multipoint == MultipointDto())
+        bt.enabled = true
+        bt.bonded = false
+        val unbonded = ok(waitFor(owner::list))
+        check(unbonded.candidates.isEmpty() && unbonded.history.isEmpty())
+        bt.bonded = true
+        val rebonded = ok(waitFor(owner::list))
+        check(rebonded.history == listOf(rebonded.candidates.single().id))
+        check(rebonded.candidates.single().displayAddress == key)
         detach()
     }
 

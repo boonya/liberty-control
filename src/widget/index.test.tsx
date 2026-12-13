@@ -190,7 +190,7 @@ const links = (tree: unknown) =>
     ({clickAction}) => clickAction === 'OPEN_URI',
   );
 
-test('shows only connected hosts, with the phone first and compact overflow', () => {
+test('uses one Multipoint link containing only connected names at any height', () => {
   const snapshot = {
     ...live,
     multipoint: {
@@ -202,28 +202,31 @@ test('shows only connected hosts, with the phone first and compact overflow', ()
           secondary,
           phone,
           {id: 'unknown' as HostId, label: 'Unknown'},
+          {id: 'unnamed' as HostId, label: null, connected: true},
         ],
       },
     },
   };
-  const tall = links(LibertyWidget({snapshot, height: 245}));
-  expect(tall.map(({accessibilityLabel}) => accessibilityLabel)).toEqual([
-    expect.stringContaining('Phone'),
-    expect.stringContaining('Desktop'),
-  ]);
-  for (const row of tall)
+  for (const height of [128, 245]) {
+    const [row, ...extra] = links(LibertyWidget({snapshot, height}));
+    expect(extra).toHaveLength(0);
     expect(row.clickActionData).toEqual({uri: 'libertycontrol://multipoint'});
-  const compact = LibertyWidget({snapshot, height: 128});
-  expect(links(compact)).toHaveLength(1);
-  expect(widgetTexts(compact).map(({text}) => text)).toContain('+1');
+    expect(row.accessibilityLabel).toBe('Multipoint: Phone, Desktop');
+    expect(widgetTexts(row.children)).toMatchObject([
+      {text: 'Phone, Desktop', maxLines: 1, truncate: 'END'},
+    ]);
+    expect(widgetElements(row.children, 'ImageWidget')).toMatchObject([
+      {imageWidth: 16, imageHeight: 16},
+    ]);
+  }
 });
 
-test('distinguishes an unknown list from a list with no connected hosts', () => {
+test('keeps the right arrow but no visible names for empty or unknown hosts', () => {
   for (const [hosts, label] of [
     [null, /Список невідомий|List unknown/],
     [
       {observedAtMs: 1, value: [target]},
-      /Немає підключених пристроїв|No connected devices/,
+      /Немає підключених пристроїв|No named connected devices/,
     ],
   ] as const) {
     const snapshot: Snapshot = {
@@ -233,9 +236,11 @@ test('distinguishes an unknown list from a list with no connected hosts', () => 
         hosts: hosts && {...hosts, value: [...hosts.value]},
       },
     };
-    expect(links(LibertyWidget({snapshot, height: 128}))).toMatchObject([
-      {accessibilityLabel: expect.stringMatching(label)},
-    ]);
+    const [row, ...extra] = links(LibertyWidget({snapshot, height: 128}));
+    expect(extra).toHaveLength(0);
+    expect(row.accessibilityLabel).toMatch(label);
+    expect(widgetTexts(row.children)).toHaveLength(0);
+    expect(widgetElements(row.children, 'ImageWidget')).toHaveLength(1);
   }
 });
 
@@ -302,7 +307,7 @@ test('paints battery levels in their corresponding outline and announces their r
       .slice(0, 3)
       .every(({style}) => (style as {width: number}).width === 32),
   ).toBe(true);
-  expect(icons.slice(3)).toMatchObject([
+  expect(icons.slice(3, 6)).toMatchObject([
     {
       svg: expect.stringMatching(/translate\(6 0\).*height="9"/),
       style: {width: 16, height: 16},
@@ -355,7 +360,10 @@ test('disconnected widget shows only a centered Connect button', () => {
   });
   const settings = widgetElements(withRemembered, 'ImageWidget');
   expect(settings).toHaveLength(1);
-  expect(settings[0].clickAction).toBe('OPEN_APP');
+  expect(settings[0]).toMatchObject({
+    clickAction: 'OPEN_URI',
+    clickActionData: {uri: 'libertycontrol://headphones'},
+  });
 
   const withoutRemembered = LibertyWidget({snapshot: idle, height: 245});
   const openTexts = widgetTexts(withoutRemembered);
@@ -381,5 +389,8 @@ test('connecting widget keeps the status text and hides the Connect button', () 
     'ImageWidget',
   );
   expect(settings).toHaveLength(1);
-  expect(settings[0].clickAction).toBe('OPEN_APP');
+  expect(settings[0]).toMatchObject({
+    clickAction: 'OPEN_URI',
+    clickActionData: {uri: 'libertycontrol://headphones'},
+  });
 });

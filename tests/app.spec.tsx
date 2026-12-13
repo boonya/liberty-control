@@ -26,7 +26,16 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-const candidate = {id: 'opaque-earbuds' as CandidateId, label: 'Liberty 5'};
+const candidate = {
+  id: 'opaque-earbuds' as CandidateId,
+  label: 'Liberty 5',
+  displayAddress: 'AA:BB:CC:DD:EE:FF',
+};
+const second = {
+  id: 'opaque-second' as CandidateId,
+  label: 'Liberty 5 (2)',
+  displayAddress: 'AA:BB:CC:DD:EE:01',
+};
 const initial: Snapshot = {
   ownerEpoch: 'owner-a',
   generation: 0,
@@ -63,6 +72,7 @@ function deferred<T>() {
 function fakePort(first: Snapshot = initial, announce = true) {
   let current = first;
   let candidates = [candidate];
+  let history: CandidateId[] = [];
   const listeners = new Set<(s: Snapshot) => void>();
   const port = {
     bridge: {
@@ -79,6 +89,7 @@ function fakePort(first: Snapshot = initial, announce = true) {
             ownerEpoch: current.ownerEpoch,
             generation: current.generation,
             candidates,
+            history,
           },
         }),
       ),
@@ -118,6 +129,9 @@ function fakePort(first: Snapshot = initial, announce = true) {
     setCandidates(next: typeof candidates) {
       candidates = next;
     },
+    setHistory(next: CandidateId[]) {
+      history = next;
+    },
     listenerCount: () => listeners.size,
   };
 }
@@ -132,10 +146,6 @@ function press(name: string) {
 
 function openPicker() {
   press('Вибрати навушники');
-}
-
-async function selectCandidate() {
-  fireEvent.press(await screen.findByRole('button', {name: candidate.label}));
 }
 
 function simulateForeground() {
@@ -156,146 +166,166 @@ function simulateForeground() {
   };
 }
 
-test('permission starts unrequested, can be denied and retried, and never auto-connects', async () => {
+const add = () => press('Додати навушники');
+const device = (name = candidate.label) =>
+  screen.findByRole('button', {
+    name: new RegExp(`^${name.replaceAll(/[()]/g, '\\$&')},`),
+  });
+const heading = (name: string) => screen.getByRole('header', {name});
+const liveSnapshot = (
+  id = candidate.id,
+  generation = 1,
+  revision = 3,
+): Snapshot => ({
+  ...initial,
+  generation,
+  revision,
+  channel: {phase: 'readOnlyObserved', candidateId: id, error: null},
+});
+
+test('permission is requested only from the add screen and the bonded list appears after retry', async () => {
   const unknown: Snapshot = {
     ...initial,
     bluetooth: {permission: 'unknown', adapter: 'unknown'},
   };
   const fake = fakePort(unknown);
   fake.port.requestBluetoothPermission
-    .mockImplementationOnce(async () => {
+    .mockImplementationOnce(async () =>
       fake.setCurrent({
         ...unknown,
         revision: 1,
         bluetooth: {...unknown.bluetooth, permission: 'denied'},
-      });
-    })
-    .mockImplementationOnce(async () => {
-      fake.setCurrent({...initial, revision: 2});
-    });
-
+      }),
+    )
+    .mockImplementationOnce(async () =>
+      fake.setCurrent({...initial, revision: 2}),
+    );
   render(<App port={fake.port} />);
-  expect(button('Надати дозвіл Bluetooth')).toBeEnabled();
+  expect(heading('Liberty Control')).toBeTruthy();
   expect(fake.port.requestBluetoothPermission).not.toHaveBeenCalled();
+  add();
+  expect(heading('Додати навушники')).toBeTruthy();
   expect(fake.port.bridge.listBondedCandidates).not.toHaveBeenCalled();
   await act(async () => press('Надати дозвіл Bluetooth'));
   expect(screen.getByText('Дозвіл Bluetooth відхилено.')).toBeTruthy();
-  expect(fake.port.bridge.listBondedCandidates).not.toHaveBeenCalled();
-  expect(button('Повторити запит дозволу')).toBeEnabled();
   await act(async () => press('Повторити запит дозволу'));
-  press(candidate.label);
-  expect(button('Підключити')).toBeEnabled();
-  expect(fake.port.requestBluetoothPermission).toHaveBeenCalledTimes(2);
-  expect(fake.port.bridge.connect).not.toHaveBeenCalled();
-}, 15_000);
-
-test('a current remembered selection offers Connect but never connects on its own', async () => {
-  const fake = fakePort();
-  const getRememberedSelection = jest.fn(async () => ({
-    ownerEpoch: initial.ownerEpoch,
-    generation: initial.generation,
-    candidateId: candidate.id,
-  }));
-  render(<App port={{...fake.port, getRememberedSelection}} />);
-  expect(await screen.findByRole('button', {name: 'Підключити'})).toBeEnabled();
-  expect(fake.port.bridge.connect).not.toHaveBeenCalled();
-
-  // A stale supplement from the prior epoch cannot preselect the new list.
-  await act(async () => fake.emit({...initial, ownerEpoch: 'owner-b'}));
-  expect(button(candidate.label)).toBeEnabled();
-  expect(screen.queryByRole('button', {name: 'Підключити'})).toBeNull();
+  expect(await device()).toBeEnabled();
   expect(fake.port.bridge.connect).not.toHaveBeenCalled();
 });
 
-test('blocked permission opens app settings and reloads on foreground', async () => {
+test('only still-bonded history is shown in recency order with MACs; add row is last', async () => {
+  const fake = fakePort();
+  fake.setCandidates([candidate, second]);
+  fake.setHistory([
+    second.id,
+    'missing' as CandidateId,
+    candidate.id,
+    second.id,
+  ]);
+  render(<App port={fake.port} />);
+  await device();
+  expect(
+    screen.getAllByRole('button').map((row) => row.props.accessibilityLabel),
+  ).toEqual([
+    'Інформація',
+    `${second.label}, ${second.displayAddress}`,
+    `${candidate.label}, ${candidate.displayAddress}`,
+    'Додати навушники',
+  ]);
+  expect(screen.getByText(candidate.displayAddress)).toBeTruthy();
+  add();
+  expect(screen.getByText('Немає нових сполучених пристроїв.')).toBeTruthy();
+  press('Назад');
+  expect(heading('Liberty Control')).toBeTruthy();
+});
+
+test('settings and returning from Android update the add list', async () => {
   const foreground = simulateForeground();
   const fake = fakePort({
     ...initial,
     bluetooth: {...initial.bluetooth, permission: 'blocked'},
   });
-  render(<App port={fake.port} />);
-  expect(screen.getByText('Дозвіл Bluetooth заблоковано.')).toBeTruthy();
-  await act(async () => press('Налаштування застосунку'));
-  expect(fake.port.openAppSettings).toHaveBeenCalledTimes(1);
-  expect(fake.port.requestBluetoothPermission).not.toHaveBeenCalled();
-  expect(fake.port.bridge.listBondedCandidates).not.toHaveBeenCalled();
-
-  fake.setCurrent({...initial, generation: 1, revision: 1});
-  await foreground();
-  expect(button(candidate.label)).toBeEnabled();
-  expect(fake.port.bridge.listBondedCandidates).toHaveBeenCalledTimes(1);
-});
-
-test('Bluetooth off and a genuinely empty bonded list offer Bluetooth settings', async () => {
-  const foreground = simulateForeground();
-  const fake = fakePort({
-    ...initial,
-    bluetooth: {...initial.bluetooth, adapter: 'off'},
-  });
   fake.setCandidates([]);
   render(<App port={fake.port} />);
+  add();
+  await act(async () => press('Налаштування застосунку'));
+  expect(fake.port.openAppSettings).toHaveBeenCalledTimes(1);
+  fake.setCurrent({
+    ...initial,
+    revision: 1,
+    bluetooth: {...initial.bluetooth, adapter: 'off'},
+  });
+  await foreground();
   expect(screen.getByText('Bluetooth вимкнено.')).toBeTruthy();
   await act(async () => press('Налаштування Bluetooth'));
   expect(fake.port.openBluetoothSettings).toHaveBeenCalledTimes(1);
-  expect(fake.port.bridge.listBondedCandidates).not.toHaveBeenCalled();
-
-  fake.setCurrent({...initial, revision: 1});
+  fake.setCurrent({...initial, revision: 2});
   await foreground();
-  expect(screen.getByText('Немає сполучених пристроїв.')).toBeTruthy();
-  await act(async () => press('Налаштування Bluetooth'));
-  expect(fake.port.openBluetoothSettings).toHaveBeenCalledTimes(2);
+  expect(screen.getByText('Немає нових сполучених пристроїв.')).toBeTruthy();
   fake.setCandidates([candidate]);
   await foreground();
-  expect(button(candidate.label)).toBeEnabled();
+  expect(await device()).toBeEnabled();
 });
 
-test('matching connection progress comes from snapshots; validation failure permits retry', async () => {
+test('new device is added only after success, and the active row reopens without another connection', async () => {
   const fake = fakePort();
   const connecting = deferred<Result<Snapshot>>();
-  fake.port.bridge.connect.mockReturnValueOnce(connecting.promise);
-  render(<App port={fake.port} />);
-  await selectCandidate();
-  press('Підключити');
-  expect(fake.port.bridge.connect).toHaveBeenCalledWith(candidate.id);
-
-  const active = {...ready, profile: null, revision: 1};
-  await act(async () =>
-    fake.emit({...active, channel: {...active.channel, phase: 'connecting'}}),
+  const connectReadOnly = jest.fn((_id: CandidateId) => connecting.promise);
+  render(
+    <App
+      port={{...fake.port, bridge: {...fake.port.bridge, connectReadOnly}}}
+    />,
   );
-  expect(screen.getByText('Підключення…')).toBeTruthy();
-  await act(async () =>
-    fake.emit({
-      ...active,
-      revision: 2,
-      channel: {...active.channel, phase: 'validating'},
-    }),
-  );
-  expect(screen.getByText('Перевірка профілю…')).toBeTruthy();
-  expect(screen.queryByText('Керування підключено (A3957)')).toBeNull();
-
-  const error = {code: 'profileUnverified', operation: 'connect'} as const;
+  add();
+  const row = await device();
+  fireEvent.press(row);
+  fireEvent.press(row);
+  expect(connectReadOnly).toHaveBeenCalledTimes(1);
+  expect(connectReadOnly).toHaveBeenCalledWith(candidate.id);
+  expect(heading('Додати навушники')).toBeTruthy();
   await act(async () => {
     fake.emit({
       ...initial,
-      generation: 2,
-      revision: 3,
-      channel: {...initial.channel, error},
+      generation: 1,
+      revision: 1,
+      channel: {phase: 'connecting', candidateId: candidate.id, error: null},
     });
-    connecting.resolve({ok: false, error});
+    fake.setHistory([candidate.id]);
+    fake.emit(liveSnapshot());
+    connecting.resolve({ok: true, value: liveSnapshot()});
   });
-  expect(screen.getByText('Профіль A3957 не підтверджено.')).toBeTruthy();
-  await act(async () => press('Спробувати підключитися ще раз'));
-  expect(fake.port.bridge.connect).toHaveBeenCalledTimes(2);
-  expect(
-    screen.getByText('Час очікування з’єднання або відповіді минув.'),
-  ).toBeTruthy();
+  expect(heading(candidate.label)).toBeTruthy();
+  openPicker();
+  const known = await device();
+  expect(known).toBeSelected();
+  fireEvent.press(known);
+  expect(heading(candidate.label)).toBeTruthy();
+  expect(connectReadOnly).toHaveBeenCalledTimes(1);
 });
 
-test('displays only validated observations and shows estimated percentages and unknown values', async () => {
+test('failed add remains in add, surfaces the reason, and does not add a history row', async () => {
+  const fake = fakePort();
+  fake.port.bridge.connect.mockResolvedValue({
+    ok: false,
+    error: {code: 'incompatibleProfile', operation: 'connect'},
+  });
+  render(<App port={fake.port} />);
+  add();
+  const row = await device();
+  await act(async () => fireEvent.press(row));
+  expect(
+    screen.getByText('Пристрій не сумісний із профілем A3957.'),
+  ).toBeTruthy();
+  expect(row).toBeEnabled();
+  press('Назад');
+  expect(heading('Liberty Control')).toBeTruthy();
+  expect(screen.queryByText(candidate.label)).toBeNull();
+});
+
+test('displays validated charge and returns to the list when access is lost', async () => {
   const fake = fakePort({...ready, profile: null});
   render(<App port={fake.port} />);
-  expect(screen.queryByText('Керування підключено (A3957)')).toBeNull();
-
+  expect(heading('Liberty Control')).toBeTruthy();
   await act(async () =>
     fake.emit({
       ...ready,
@@ -314,10 +344,6 @@ test('displays only validated observations and shows estimated percentages and u
   expect(screen.getByLabelText('Лівий навушник: приблизно 60%')).toBeTruthy();
   expect(screen.getByLabelText('Правий навушник: 0%')).toBeTruthy();
   expect(screen.getByLabelText('Кейс: заряд невідомий')).toBeTruthy();
-  expect(button('Звичайний')).toBeDisabled();
-  expect(screen.queryByText('Multipoint: Невідомо')).toBeNull();
-  expect(screen.queryByText('Пристрої Multipoint: Невідомо')).toBeNull();
-
   await act(async () =>
     fake.emit({
       ...initial,
@@ -326,165 +352,72 @@ test('displays only validated observations and shows estimated percentages and u
       bluetooth: {...initial.bluetooth, adapter: 'off'},
     }),
   );
-  expect(screen.queryByText('Керування підключено (A3957)')).toBeNull();
-  expect(screen.queryByText('Правий навушник: 0%')).toBeNull();
+  expect(heading('Liberty Control')).toBeTruthy();
+  expect(screen.queryByLabelText('Правий навушник: 0%')).toBeNull();
 });
 
-test('late connect cannot restore ready after disconnect preempts it', async () => {
-  const fake = fakePort();
-  const connecting = deferred<Result<Snapshot>>();
-  fake.port.bridge.connect.mockReturnValueOnce(connecting.promise);
-  fake.port.bridge.disconnectControl.mockImplementationOnce(async () => {
-    const idle = {...initial, generation: 2, revision: 4};
-    // Update the owner backing list reads without emitting an event, so the
-    // disconnect reply itself must move the UI to the new generation.
-    fake.setCurrent(idle);
-    return {ok: true, value: idle};
-  });
-  render(<App port={fake.port} />);
-  await selectCandidate();
-  press('Підключити');
-  await act(async () =>
-    fake.emit({
-      ...ready,
-      profile: null,
-      revision: 1,
-      channel: {...ready.channel, phase: 'connecting'},
-    }),
-  );
-  await act(async () => press('Відключити керування'));
-  expect(button('Підключити')).toBeEnabled();
-  await act(async () => connecting.resolve({ok: true, value: ready}));
-
-  expect(fake.port.bridge.disconnectControl).toHaveBeenCalledTimes(1);
-  expect(screen.queryByText('Керування підключено (A3957)')).toBeNull();
-  expect(button('Підключити')).toBeEnabled();
-});
-
-test('new owner retires the old epoch and ignores late read, list and events', async () => {
-  const fake = fakePort(ready);
-  const oldList = deferred<Result<BondedCandidates>>();
-  const oldRead = deferred<Snapshot>();
-  fake.port.bridge.getSnapshot.mockReturnValueOnce(oldRead.promise);
-  const {unmount} = render(<App port={fake.port} />);
-  openPicker();
-  // Initial reconciliation gates listing until the read settles. Start a list
-  // under the next revision of owner A, then supersede it with owner B.
-  fake.port.bridge.listBondedCandidates.mockReturnValueOnce(oldList.promise);
-  await act(async () =>
-    oldRead.resolve({...initial, generation: 1, revision: 2}),
-  );
-  expect(fake.port.bridge.listBondedCandidates).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole('header', {name: 'Вибір навушників'})).toBeTruthy();
-  expect(button('Назад')).toBeEnabled();
-
-  fake.setCandidates([]);
-  await act(async () => fake.emit({...initial, ownerEpoch: 'owner-b'}));
-  expect(screen.getByText('Немає сполучених пристроїв.')).toBeTruthy();
-  await act(async () => {
-    oldList.resolve({
-      ok: true,
-      value: {ownerEpoch: 'owner-a', generation: 1, candidates: [candidate]},
-    });
-    fake.emit({...ready, revision: 10});
-  });
-  expect(screen.getByText('Немає сполучених пристроїв.')).toBeTruthy();
-  expect(screen.queryByRole('button', {name: candidate.label})).toBeNull();
-  expect(screen.queryByText('Керування підключено (A3957)')).toBeNull();
-  unmount();
-  expect(fake.listenerCount()).toBe(0);
-});
-
-test('explicit live read-only action shows observations, not Ready or Refresh, and clears on disconnect', async () => {
-  const fake = fakePort();
-  const live: Snapshot = {
-    ...ready,
-    channel: {...ready.channel, phase: 'readOnlyObserved'},
-    profile: null,
-    battery: {
-      value: {
-        left: {scale: 'steps', value: 3, max: 9},
-        right: null,
-        case: null,
-      },
-      observedAtMs: 42,
-    },
-  };
+test('replacing known headphones waits for the current channel to close and supports cancellation', async () => {
+  const fake = fakePort(liveSnapshot());
+  fake.setCandidates([candidate, second]);
+  fake.setHistory([candidate.id, second.id]);
+  const closing = deferred<Result<Snapshot>>();
+  fake.port.bridge.disconnectControl.mockReturnValueOnce(closing.promise);
   const connectReadOnly = jest.fn(
     async (_id: CandidateId): Promise<Result<Snapshot>> => {
-      fake.emit(live);
-      return {ok: true, value: live};
+      const connected = liveSnapshot(second.id, 3, 7);
+      fake.setHistory([second.id, candidate.id]);
+      fake.emit(connected);
+      return {ok: true, value: connected};
     },
   );
-  const port = {...fake.port, bridge: {...fake.port.bridge, connectReadOnly}};
-  fake.port.bridge.disconnectControl.mockImplementationOnce(async () => {
-    const idle = {...initial, generation: 2, revision: 4};
-    fake.emit(idle);
-    return {ok: true, value: idle};
-  });
-
-  render(<App port={port} />);
-  await selectCandidate();
-  expect(connectReadOnly).not.toHaveBeenCalled();
-  await act(async () => press('Підключити (експериментально)'));
-  expect(connectReadOnly).toHaveBeenCalledWith(candidate.id);
-  expect(fake.port.bridge.connect).not.toHaveBeenCalled();
-  expect(screen.getByRole('header', {name: candidate.label})).toBeTruthy();
-  expect(screen.getByText('≈33%')).toBeTruthy();
-  expect(screen.queryByText('Керування підключено (A3957)')).toBeNull();
-  expect(screen.queryByRole('button', {name: 'Оновити стан'})).toBeNull();
-  openPicker();
-  await act(async () => press('Відключити'));
-  expect(screen.getByRole('header', {name: 'Вибір навушників'})).toBeTruthy();
-  expect(screen.queryByRole('button', {name: 'Назад'})).toBeNull();
-  expect(screen.queryByText('≈33%')).toBeNull();
-});
-
-test('offline history connects explicitly and opens the named connected screen', async () => {
-  const fake = fakePort();
-  const live: Snapshot = {
-    ...initial,
-    generation: 1,
-    revision: 1,
-    channel: {
-      phase: 'readOnlyObserved',
-      candidateId: candidate.id,
-      error: null,
-    },
-  };
-  const connectReadOnly = jest.fn(async () => ({
-    ok: true as const,
-    value: live,
-  }));
-  fake.port.bridge.listBondedCandidates.mockResolvedValueOnce({
-    ok: true,
-    value: {
-      ownerEpoch: initial.ownerEpoch,
-      generation: 0,
-      candidates: [candidate],
-      history: [candidate.id],
-    },
-  });
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   render(
     <App
       port={{...fake.port, bridge: {...fake.port.bridge, connectReadOnly}}}
     />,
   );
-  const settings = await screen.findByRole('button', {
-    name: 'Налаштування Bluetooth',
-  });
-  await act(async () => fireEvent.press(settings));
-  expect(fake.port.openBluetoothSettings).toHaveBeenCalledTimes(1);
-  const last = await screen.findByRole('button', {
-    name: `Підключити: ${candidate.label}`,
-  });
+  openPicker();
+  const target = await device(second.label);
+  fireEvent.press(target);
+  expect(alert.mock.lastCall?.[1]).toContain(candidate.label);
+  expect(alert.mock.lastCall?.[1]).toContain(second.label);
+  await act(async () => alert.mock.lastCall?.[2]?.[0].onPress?.());
+  expect(fake.port.bridge.disconnectControl).not.toHaveBeenCalled();
+  fireEvent.press(target);
+  await act(async () => alert.mock.lastCall?.[2]?.[1].onPress?.());
+  expect(fake.port.bridge.disconnectControl).toHaveBeenCalledTimes(1);
   expect(connectReadOnly).not.toHaveBeenCalled();
-  await act(async () => fireEvent.press(last));
-  expect(connectReadOnly).toHaveBeenCalledWith(candidate.id);
+  await act(async () => {
+    const idle = {...initial, generation: 2, revision: 6};
+    fake.emit(idle);
+    closing.resolve({ok: true, value: idle});
+  });
+  expect(connectReadOnly).toHaveBeenCalledTimes(1);
+  expect(connectReadOnly).toHaveBeenCalledWith(second.id);
+  expect(heading(second.label)).toBeTruthy();
+});
+
+test('replacement stops when the target disappears after closing', async () => {
+  const fake = fakePort(liveSnapshot());
+  fake.setCandidates([candidate, second]);
+  fake.setHistory([candidate.id]);
+  fake.port.bridge.disconnectControl.mockImplementationOnce(async () => {
+    const idle = {...initial, generation: 2, revision: 6};
+    fake.setCandidates([candidate]);
+    fake.emit(idle);
+    return {ok: true, value: idle};
+  });
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  render(<App port={fake.port} />);
+  openPicker();
+  add();
+  fireEvent.press(await device(second.label));
+  await act(async () => alert.mock.lastCall?.[2]?.[1].onPress?.());
+  expect(fake.port.bridge.connect).not.toHaveBeenCalled();
+  expect(heading('Додати навушники')).toBeTruthy();
   expect(
-    await screen.findByRole('header', {name: candidate.label}),
+    screen.getByText(/Не вдалося підключити вибраний пристрій/),
   ).toBeTruthy();
-  expect(screen.queryByText('Попередні підключення')).toBeNull();
 });
 
 test('connected header keeps the list reachable without wrapping the device name', async () => {
@@ -504,16 +437,17 @@ test('connected header keeps the list reachable without wrapping the device name
       }}
     />,
   );
-  const heading = await screen.findByRole('header', {name: longName});
-  expect(heading).toHaveProp('numberOfLines', 1);
-  expect(heading).toHaveProp('ellipsizeMode', 'tail');
-  expect(heading).toHaveStyle({flex: 1});
+  const deviceHeading = await screen.findByRole('header', {name: longName});
+  expect(deviceHeading).toHaveProp('numberOfLines', 1);
+  expect(deviceHeading).toHaveProp('ellipsizeMode', 'tail');
+  expect(deviceHeading).toHaveStyle({flex: 1});
   openPicker();
-  expect(screen.getByRole('header', {name: 'Вибір навушників'})).toBeTruthy();
+  expect(heading('Liberty Control')).toBeTruthy();
   await act(async () => fake.emit({...ready, revision: 4}));
-  expect(button('Назад')).toBeEnabled();
+  expect(button('Інформація')).toBeEnabled();
   expect(screen.queryByText(/SDP|RFCOMM|Порівняння режимів/)).toBeNull();
-  press('Назад');
+  const firstBack = subscribe.mock.lastCall?.[1];
+  await act(async () => firstBack?.({type: 'hardwareBackPress', timeStamp: 0}));
   expect(screen.getByRole('header', {name: longName})).toBeTruthy();
   openPicker();
   const back = subscribe.mock.lastCall?.[1];
@@ -750,7 +684,7 @@ test('cold widget link opens Multipoint once the first snapshot is available and
       }}
     />,
   );
-  expect(screen.getByRole('header', {name: 'Вибір навушників'})).toBeTruthy();
+  expect(heading('Liberty Control')).toBeTruthy();
   expect(refreshHosts).not.toHaveBeenCalled();
   await act(async () => first.resolve(connected));
   expect(screen.getByRole('header', {name: 'Multipoint'})).toBeTruthy();
@@ -774,7 +708,7 @@ test('cold widget link opens Multipoint once the first snapshot is available and
       bluetooth: {...initial.bluetooth, permission: 'denied'},
     }),
   );
-  expect(screen.getByRole('header', {name: 'Вибір навушників'})).toBeTruthy();
+  expect(heading('Liberty Control')).toBeTruthy();
   expect(screen.queryByRole('button', {name: 'Multipoint'})).toBeNull();
 });
 
@@ -791,7 +725,7 @@ test('ignores a cold Multipoint link without access and does not replay it on co
     <App port={{...fake.port, bridge: {...fake.port.bridge, refreshHosts}}} />,
   );
   await act(async () => {});
-  expect(screen.getByRole('header', {name: 'Вибір навушників'})).toBeTruthy();
+  expect(heading('Liberty Control')).toBeTruthy();
   await act(async () =>
     fake.emit({
       ...ready,
@@ -802,6 +736,26 @@ test('ignores a cold Multipoint link without access and does not replay it on co
   expect(button('Multipoint')).toBeEnabled();
   expect(screen.queryByRole('header', {name: 'Multipoint'})).toBeNull();
   expect(refreshHosts).not.toHaveBeenCalled();
+});
+
+test('gear takes a warm app to connected headphones, or to the known list offline', async () => {
+  const fake = fakePort(liveSnapshot());
+  const refreshHosts = jest.fn(async () => true);
+  const subscribe = jest.spyOn(Linking, 'addEventListener');
+  render(
+    <App port={{...fake.port, bridge: {...fake.port.bridge, refreshHosts}}} />,
+  );
+  const notify = subscribe.mock.lastCall![1];
+  await act(async () => notify({url: 'libertycontrol://multipoint'}));
+  expect(heading('Multipoint')).toBeTruthy();
+  await act(async () => notify({url: 'libertycontrol://headphones'}));
+  expect(heading(candidate.label)).toBeTruthy();
+  await act(async () => fake.emit({...initial, generation: 2, revision: 6}));
+  press('Інформація');
+  expect(heading('Інформація')).toBeTruthy();
+  await act(async () => notify({url: 'libertycontrol://headphones'}));
+  expect(heading('Liberty Control')).toBeTruthy();
+  expect(fake.port.bridge.connect).not.toHaveBeenCalled();
 });
 
 test('warm widget link handles only the exact destination and supports Android Back', async () => {

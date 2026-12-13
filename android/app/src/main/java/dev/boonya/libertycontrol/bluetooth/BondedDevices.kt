@@ -8,7 +8,10 @@ import java.util.UUID
 @JvmInline
 internal value class CandidateId(val value: String)
 
-internal data class BondedCandidate(val id: CandidateId, val label: String)
+internal data class BondedCandidate(val id: CandidateId, val label: String, val displayAddress: String? = null) {
+    // Keep diagnostic stringification free of raw device addresses.
+    override fun toString() = "BondedCandidate(id=$id, label=$label)"
+}
 
 internal enum class AdapterAccess { UNKNOWN, UNAVAILABLE, OFF, ON }
 internal data class BluetoothAccess(val connectGranted: Boolean, val adapter: AdapterAccess)
@@ -67,7 +70,9 @@ internal class BondedDevices(private val bluetooth: ClassicBluetooth) {
                     it.isBlank() || MAC_ADDRESS.containsMatchIn(it) ||
                         it.contains(device.nativeKey, ignoreCase = true)
                 } ?: "Bluetooth device"
-                BondedCandidate(idsByKey.getValue(device.nativeKey), safeLabel)
+                val displayAddress = device.nativeKey.takeIf(MAC_ADDRESS::matches)?.replace('-', ':')?.uppercase()
+                    ?.takeUnless { it == "00:00:00:00:00:00" || it == "02:00:00:00:00:00" }
+                BondedCandidate(idsByKey.getValue(device.nativeKey), safeLabel, displayAddress)
             }
             val history = (listOfNotNull(preferredKey) + nativeKeys).mapNotNull { idsByKey[it] }.distinct()
             Triple(candidates, history, idsByKey[preferredKey])

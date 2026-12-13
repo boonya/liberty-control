@@ -1,6 +1,6 @@
-# Multipoint icons
+# App and widget icons
 
-The [`pin`](https://lucide.dev/icons/pin), [`list`](https://lucide.dev/icons/list), and [`chevron-left`](https://lucide.dev/icons/chevron-left) artwork comes from Lucide; the PNGs in `src/icons/` are rasterized from the included SVGs. `pin` and `list` use the Lucide ISC license reproduced in [widget-artwork.md](widget-artwork.md#lucide-isc-license). Lucide lists `chevron-left` as derived from Feather under the following license. The case and sound mode icons use the OpenSCQ30 outlines documented in [widget-artwork.md](widget-artwork.md).
+Lucide artwork is bundled in flat `src/icons/`. The `pin`, `list`, and `earbuds` (launcher and device rows) icons use the Lucide ISC license reproduced in [widget-artwork.md](widget-artwork.md#lucide-isc-license). The `chevron-left`, `chevron-right`, `info`, and `plus` icons are from Lucide’s Feather-derived set and use the license below. The case and sound mode icons use the OpenSCQ30 outlines documented in [widget-artwork.md](widget-artwork.md).
 
 ## Feather MIT License
 

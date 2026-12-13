@@ -220,6 +220,7 @@ private fun BondedList.toWire() = map {
             pushMap(map {
                 putString("id", candidate.id.value)
                 putString("label", candidate.label)
+                candidate.displayAddress?.let { putString("displayAddress", it) }
             })
         }
     })

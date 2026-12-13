@@ -760,13 +760,13 @@ internal class LibertyControlOwner(
                         )
                     }
                     releaseModeGate(active, next.ambient?.value)
-                    publish(next)
                     if (first) {
                         active.phoneTag = runCatching { selection.loadPhoneTag(active.nativeKey) }.getOrNull()
                         remembered = active.id
                         access.execute { runCatching { selection.save(active.nativeKey) } }
-                        finish(work, ResultDto.Ok(state))
                     }
+                    publish(next)
+                    if (first) finish(work, ResultDto.Ok(state))
                     true
                 }.get()
             }
@@ -794,11 +794,11 @@ internal class LibertyControlOwner(
                 // Recheck the latest system context before accepting even structurally valid data.
                 monitor {
                     if (currentBeforeDeadline(work, active)) {
-                        publish(observed(active.id, observations))
                         if (work.operation == Operation.CONNECT) {
                             remembered = active.id
                             access.execute { runCatching { selection.save(active.nativeKey) } }
                         }
+                        publish(observed(active.id, observations))
                         finish(work, ResultDto.Ok(state))
                     }
                 }
