@@ -3,7 +3,7 @@ import {BackHandler} from 'react-native';
 import {fireEvent, render, screen} from '@testing-library/react-native';
 import App from '@/app';
 import {appVersion} from '@/shared/app-info';
-import {license} from '@/shared/license';
+import {iconLicenses, license} from '@/shared/license';
 
 jest.mock(
   'react-native-safe-area-context',
@@ -32,6 +32,10 @@ test('starts on the known list offline, with add and about available', () => {
   ).toBeTruthy();
   expect(screen.getByText(`Версія ${appVersion}`)).toBeTruthy();
   expect(screen.getByText(license.trimEnd())).toBeTruthy();
+  expect(screen.queryByText(iconLicenses)).toBeNull();
+  fireEvent.press(screen.getByRole('button', {name: 'Ліцензії іконок'}));
+  expect(screen.getByText(iconLicenses)).toBeTruthy();
+  expect(screen.queryByText(/OpenSCQ30/)).toBeNull();
   fireEvent.press(screen.getByRole('button', {name: 'Назад'}));
   expect(screen.getByRole('header', {name: 'Liberty Control'})).toBeTruthy();
 });

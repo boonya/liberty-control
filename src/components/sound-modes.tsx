@@ -7,12 +7,16 @@ import type {
 } from '@/shared/liberty-control-bridge';
 
 const modes = [
-  {id: 'anc', label: 'Шумозаглушення', icon: require('../icons/anc.png')},
-  {id: 'normal', label: 'Звичайний', icon: require('../icons/normal.png')},
+  {
+    id: 'anc',
+    label: 'Шумозаглушення',
+    icon: require('../icons/audio-lines-x.png'),
+  },
+  {id: 'normal', label: 'Звичайний', icon: require('../icons/earbuds.png')},
   {
     id: 'transparency',
     label: 'Прозорість',
-    icon: require('../icons/transparency.png'),
+    icon: require('../icons/ear.png'),
   },
 ] as const;
 

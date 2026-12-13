@@ -3,7 +3,7 @@ import {Image, StyleSheet, Text, View} from 'react-native';
 import {batteryLevels} from '@/shared/battery';
 import type {Battery} from '@/shared/liberty-control-bridge';
 
-const caseIcon = require('../icons/case.png');
+const caseIcon = require('../icons/box.png');
 export function BatteryLevels({levels}: {levels?: Battery}) {
   return (
     <View style={styles.row}>

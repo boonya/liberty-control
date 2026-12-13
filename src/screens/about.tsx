@@ -1,12 +1,13 @@
-import React from 'react';
-import {Image, StyleSheet, Text, View} from 'react-native';
+import React, {useState} from 'react';
+import {Image, Pressable, StyleSheet, Text, View} from 'react-native';
 import {TitleBar} from '@/components/title-bar';
 import {appName, appVersion} from '@/shared/app-info';
-import {license} from '@/shared/license';
+import {iconLicenses, license} from '@/shared/license';
 
 const logo = require('../icons/logo.png');
 
 export function About({onBack}: {onBack: () => void}) {
+  const [showIconLicenses, setShowIconLicenses] = useState(false);
   return (
     <>
       <TitleBar title="Інформація" onAction={onBack} />
@@ -24,10 +25,19 @@ export function About({onBack}: {onBack: () => void}) {
         <Text selectable style={styles.copy}>
           {license.trimEnd()}
         </Text>
-        <Text style={styles.copy}>
-          Графіка: іконки Lucide (ISC, окремі іконки Feather — MIT); іконки
-          режимів і кейса з OpenSCQ30 PR #5 (MIT, використано з дозволу автора).
-        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{expanded: showIconLicenses}}
+          onPress={() => setShowIconLicenses(!showIconLicenses)}
+          style={styles.licenseButton}
+        >
+          <Text style={styles.licenseLabel}>Ліцензії іконок</Text>
+        </Pressable>
+        {showIconLicenses && (
+          <Text selectable style={styles.copy}>
+            {iconLicenses}
+          </Text>
+        )}
       </View>
     </>
   );
@@ -38,4 +48,6 @@ const styles = StyleSheet.create({
   version: {fontSize: 16, color: '#0f172a'},
   details: {marginTop: 24, gap: 12},
   copy: {fontSize: 14, color: '#334155'},
+  licenseButton: {minHeight: 48, justifyContent: 'center'},
+  licenseLabel: {fontSize: 14, fontWeight: '600', color: '#166534'},
 });

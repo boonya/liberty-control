@@ -1,10 +1,10 @@
-# Widget artwork notices
+# Icon artwork licenses
 
-The three listening-mode outlines and the charging-case outline (including its lid and indicator) are adapted from [boonya/OpenSCQ30 PR #5](https://github.com/boonya/OpenSCQ30/pull/5) at `1c6422645bba2dce97b6fbb418947fb943b4872f`. They are used under this repository's [MIT license](../LICENSE) with permission from Serhii B. (@boonya). No OpenSCQ30 widget implementation is included.
-
-The left and right earbud outlines are extracted from `android/app/icon-earbuds.svg`, which uses the [Lucide earbuds icon](https://lucide.dev/icons/earbuds).
+[Lucide](https://github.com/lucide-icons/lucide/tree/bc3f40176b3c9a1a1a926652a1c4de414d8d6356) supplies the `audio-lines-x`, `earbuds`, `ear`, `box`, `list`, and `pin` icons under ISC. Its Feather-derived `chevron-left`, `chevron-right`, `info`, and `plus` icons are under MIT. The launcher logo adapts `earbuds`.
 
 ## Lucide ISC License
+
+ISC License
 
 Copyright (c) 2026 Lucide Icons and Contributors
 
@@ -19,3 +19,25 @@ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
 WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+## Feather MIT License
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

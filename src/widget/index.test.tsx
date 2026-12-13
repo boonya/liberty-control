@@ -386,7 +386,9 @@ test('shares the app battery values, shows the case track, and announces the rea
       }),
     ]),
   );
-  expect(widgetElements(tree, 'SvgWidget').at(-1)?.svg).toContain('M14,4 H36');
+  expect(widgetElements(tree, 'SvgWidget').at(-1)?.svg).toContain(
+    'm3.3 7 8.7 5 8.7-5',
+  );
 });
 
 test('pins the header and modes above an expanding spacer and the battery and hosts below it', () => {
