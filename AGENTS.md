@@ -2,7 +2,8 @@
 
 Liberty Control is a React Native Android app for controlling and viewing status from Liberty 5 Bluetooth earbuds, including multipoint features and a home-screen widget.
 
-- **React Native source:** `src/` contains the TypeScript app code (UI, widget, hooks, and TS-side bridge/protocol helpers). The app entry point is the root-level `index.js`.
+- **React Native source:** The root `index.js` registers `src/app.tsx` (app shell and navigation) and `src/widget/index.tsx` (Android widget entry point). Put screen modules in `src/screens/`, UI components in `src/components/`, all icon sources and assets in the flat `src/icons/` directory, and shared types, logic, hooks, and RN bridge adapters in `src/shared/`. Widget-specific code stays in `src/widget/`.
+- **File names:** Use kebab-case per ESLint. Do not repeat the directory category in module names: use `src/screens/multipoint.tsx`, not `multipoint-screen.tsx`, and omit redundant `component` or `icon` in the respective directories.
 - **Android native:** `android/` contains the native Android code (Bluetooth bridge, transport, protocol, and widget provider) under `android/app/src/main/java/dev/boonya/libertycontrol/`.
 - **Tests:** JS/TS tests live next to the file they cover, with the same base name: `<Name>.test.tsx` (`.test.ts` for `.ts` subjects) for unit/component tests, and `<Name>.spec.tsx` for integration tests that exercise several modules together. Android JVM tests stay in the Android test source sets.
 - `docs/` contains integration and protocol notes

@@ -1,7 +1,4 @@
-import type {
-  AmbientMode,
-  BatteryReading,
-} from '@/shared/liberty-control-bridge';
+import type {AmbientMode} from '@/shared/liberty-control-bridge';
 
 // Mode and case artwork: OpenSCQ30 PR #5. Bud paths: the Lucide launcher icon.
 // See docs/widget-artwork.md for the notices for both sources.
@@ -30,15 +27,6 @@ const batteryPaths = {
   case: 'M14,4 H36 Q46,4 46,14 V25 Q46,35 36,35 H14 Q4,35 4,25 V14 Q4,4 14,4 Z',
 } as const;
 export type BatteryKind = keyof typeof batteryPaths;
-
-export function batteryFraction(reading: BatteryReading | null | undefined) {
-  if (!reading) return null;
-  const max = reading.scale === 'steps' ? reading.max : 100;
-  if (!Number.isFinite(reading.value) || !Number.isFinite(max) || max <= 0) {
-    return null;
-  }
-  return Math.min(1, Math.max(0, reading.value / max));
-}
 
 export function batteryGlyph(kind: BatteryKind, fraction: number | null) {
   const isCase = kind === 'case';

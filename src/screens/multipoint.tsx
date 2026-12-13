@@ -15,23 +15,25 @@ import type {
 } from '@/shared/liberty-control-bridge';
 import {planHostAction, sortMultipointHosts} from '@/shared/multipoint-hosts';
 
-const backIcon = require('./icons/chevron-left.png');
-const pinIcon = require('./icons/pin.png');
+const backIcon = require('../icons/chevron-left.png');
+const pinIcon = require('../icons/pin.png');
 const unavailable = 'Керування Multipoint недоступне.';
 const ok = {text: 'ОК'};
 const labelOf = (host: Host) => host.label ?? 'Пристрій без назви';
 
-export function MultipointScreen({
+type Bridge = LibertyControlUiPort['bridge'];
+
+export function Multipoint({
   snapshot,
-  available,
-  loading,
-  bridge,
+  request,
+  manage,
+  mark,
   onBack,
 }: {
-  snapshot: Snapshot | null;
-  available: boolean;
-  loading: boolean;
-  bridge?: LibertyControlUiPort['bridge'];
+  snapshot: Snapshot;
+  request: NonNullable<Bridge['refreshHosts']>;
+  manage: Bridge['setHostConnection'];
+  mark: Bridge['markThisPhone'];
   onBack: () => void;
 }) {
   return (
@@ -49,21 +51,13 @@ export function MultipointScreen({
           <Image source={backIcon} style={styles.icon} />
         </Pressable>
       </View>
-      {available && snapshot && bridge?.refreshHosts ? (
-        <MultipointDevices
-          key={`${snapshot.ownerEpoch}:${snapshot.generation}`}
-          snapshot={snapshot}
-          request={bridge.refreshHosts}
-          manage={bridge.setHostConnection}
-          mark={bridge.markThisPhone}
-        />
-      ) : (
-        <Message>
-          {loading && bridge?.refreshHosts
-            ? 'Завантаження стану…'
-            : `${unavailable} Підключіть навушники в застосунку.`}
-        </Message>
-      )}
+      <MultipointDevices
+        key={`${snapshot.ownerEpoch}:${snapshot.generation}`}
+        snapshot={snapshot}
+        request={request}
+        manage={manage}
+        mark={mark}
+      />
     </>
   );
 }
@@ -112,7 +106,6 @@ function HostSwitch({
   );
 }
 
-type Bridge = LibertyControlUiPort['bridge'];
 function MultipointDevices({
   snapshot,
   request,

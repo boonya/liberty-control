@@ -15,7 +15,8 @@ import type {
   RememberedSelection,
   Snapshot,
 } from '@/shared/liberty-control-bridge';
-import {batteryFraction, batteryGlyph, modeGlyph} from './widget-glyphs';
+import {batteryGlyph, modeGlyph} from '@/icons/widget';
+import {batteryFraction} from '@/shared/battery';
 
 const uk = Intl.DateTimeFormat()
   .resolvedOptions()
@@ -103,7 +104,7 @@ export function LibertyWidget({
   };
   const settingsButton = (
     <ImageWidget
-      image={require('./settings.png')}
+      image={require('../icons/settings.png')}
       imageWidth={24}
       imageHeight={24}
       resizeMode="contain"
